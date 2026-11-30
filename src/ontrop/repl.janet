@@ -323,6 +323,8 @@
   (refresh! st)
   (def ch (ev/chan 128))
   (def tty? (term/tty?))
+  (theme/init! {:color (and tty?
+                            (not= false (u/get-in (ctx) [:config :color] true)))})
   (when tty? (term/raw!) (term/ensure-width))
   (def cat (term/start-input ch))
   (when tty?

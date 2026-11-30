@@ -1,7 +1,7 @@
 # ontrop — 用 Janet 构建的极简自进化 Agent
 
-> 一个 ~3800 行 Janet、单个 932KB 二进制的 coding agent。
-> Pi 式的基础内核（4 工具 + 会话树 + 流式 REPL），加上 DSH 式的
+> 一个 ~5600 行 Janet、单个 860KB 二进制的 coding agent。
+> Pi 式的基础内核（工具 + 会话树 + 流式 REPL），加上 DSH 式的
 > "没有特权内核" 插件架构与证据驱动自进化 —— 但全部用 Lisp 原语实现，
 > 不引入 Cordis、不嵌入 QuickJS、不需要构建工具链。
 
