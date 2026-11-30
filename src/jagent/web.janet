@@ -113,6 +113,7 @@
          {:role (string (m :role))
           :content (or (m :content) "")
           :name (m :name)
+          :callId (m :call-id)
           :toolCalls (map (fn [tc] {:id (tc :id) :name (tc :name)
                                     :arguments (tc :arguments)})
                           (or (m :tool-calls) @[]))})
