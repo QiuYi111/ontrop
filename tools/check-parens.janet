@@ -1,0 +1,16 @@
+(defn check [path]
+  (def s (slurp path))
+  (var depth 0) (var i 0) (var line 1) (var instr false) (var esc false) (def n (length s))
+  (while (< i n)
+    (def b (in s i))
+    (cond
+      (= b 10) (++ line)
+      instr (cond (= b 92) (++ i) (= b 34) (set instr false))
+      (= b 34) (set instr true)
+      (= b 35) (while (and (< i n) (not= (in s i) 10)) (++ i))
+      (= b 40) (++ depth)
+      (= b 41) (do (-- depth) (when (< depth 0) (printf "%s: extra ) at line %d" path line) (break)))
+      nil)
+    (++ i))
+  (printf "%s: depth %d" path depth))
+(each p (dyn :args) (when (string/has-suffix? ".janet" p) (check p)))

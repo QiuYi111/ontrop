@@ -1,0 +1,4 @@
+build/
+*.jimage
+*.janetl
+.DS_Store
