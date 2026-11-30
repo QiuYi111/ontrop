@@ -112,11 +112,11 @@ button { cursor: pointer; }
 .event .id { flex: none; width: 26px; color: var(--text-caption); font-family: var(--font-code); font-size: 11px; text-align: right; }
 .event .kind { flex: none; color: var(--text-tertiary); font-family: var(--font-code); font-size: 11px; }
 .event .label { overflow: hidden; text-overflow: ellipsis; }
-.event.user .kind { color: var(--accent); }
-.event.assistant .kind { color: var(--violet); }
-.event.tool .kind { color: var(--text-caption); }
-.event.fork .kind, .event.restore .kind { color: var(--amber); }
-.event.evolution .kind { color: var(--green); }
+.event.ev-user .kind { color: var(--accent); }
+.event.ev-assistant .kind { color: var(--violet); }
+.event.ev-tool .kind { color: var(--text-caption); }
+.event.ev-fork .kind, .event.ev-restore .kind { color: var(--amber); }
+.event.ev-evolution .kind { color: var(--green); }
 .side-foot { border-top: 1px solid var(--border-l1); padding: 8px 6px 2px; display: flex; align-items: center; gap: 8px; }
 .model-pill {
   flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; gap: 7px;
@@ -603,7 +603,7 @@ function renderSidebar(events) {
   const headId = events[events.length - 1].id;
   events.forEach((e) => {
     const div = document.createElement("div");
-    div.className = "event " + e.type + (active.has(e.id) ? " on-path" : "") +
+    div.className = "event ev-" + e.type + (active.has(e.id) ? " on-path" : "") +
       (e.id === headId ? " active" : "");
     let label = e.preview || "";
     if (e.type === "tool") label = (e.name || "") + (e.isError ? " 失败" : "");
@@ -942,10 +942,19 @@ $("#input").addEventListener("keydown", (e) => {
 setInterval(() => {
   if (state.tab === "lineage" || state.tab === "snapshots") renderTab(state.tab);
 }, 20000);
-// ?static=1 renders one snapshot without opening the SSE stream, so a
-// headless browser (or a docs screenshot) can finish loading.
-if (!/[?&]static=1/.test(location.search)) connect();
-loadState().catch((e) => toast(e.message, true));
+// Deep links: ?static=1 renders one snapshot without opening the SSE stream
+// (headless screenshots), ?tab=config|snapshots|lineage picks the side panel.
+(function () {
+  const params = new URLSearchParams(location.search);
+  const tab = params.get("tab");
+  if (["lineage", "snapshots", "config"].includes(tab)) {
+    state.tab = tab;
+    document.querySelectorAll(".rtabs button").forEach((b) =>
+      b.classList.toggle("on", b.dataset.tab === tab));
+  }
+  if (!/[?&]static=1/.test(location.search)) connect();
+  loadState().catch((e) => toast(e.message, true));
+})();
 </script>
 </body>
 </html>

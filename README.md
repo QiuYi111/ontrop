@@ -65,7 +65,17 @@ janet src/main.janet --provider mock --script examples/mock-tools.janet \
 ./build/jagent web                   # 子命令形式
 ```
 
-单文件、零依赖、编译进二进制的本地控制台（`web/index.html` + `src/jagent/web.janet`）：
+单文件、零依赖、编译进二进制的本地控制台（`web/index.html` + `src/jagent/web.janet`）。
+视觉与布局照着 **DeepSeek Harness** 的 Web 客户端重做：同一套深色 neutral-bluish
+色阶、hairline 边框、8/12/16/28px 圆角、抬起的 composer 卡片和左右双栏框架；
+实现是 jagent 自己的，未复制 DSH 源码，归属声明见 [NOTICE](NOTICE)。
+
+![jagent web console](docs/web-console.png)
+
+空状态：
+
+![jagent web console empty](docs/web-console-empty.png)
+
 
 - **对话流**：SSE 增量文本、工具调用可折叠卡片（参数/输出/错误红标）、思考状态。
 - **运行中 Steer / Stop**：输入框在 turn 运行时切到 steer，POST 到 `:state :steer`，
@@ -381,6 +391,8 @@ jagent rollback <hash|name>     热切换回历史版本
 - **HTTPS 交给 curl**。Janet 核没有 TLS 模块；`curl` 在目标平台上无处不在，
   请求体走临时文件（避免大历史塞满管道），SSE 通过 `ev/read` 异步读，
   流式输出与中途 steer 都不阻塞。
+- **Web 控制台视觉参照 DSH**。设计 token（色阶、圆角、边框、布局）对齐 DeepSeek
+  Harness 的 Web 客户端，代码独立实现；不再是一眼"自制"的样式。
 - **没有全屏 TUI，但有本地 Web 控制台**。终端保持原生滚屏/复制/管道组合；
   需要可视化（会话树、执行态分叉、进化谱系）时用 `--web`，仍是同一个无特权内核。
 - **Web 无鉴权，只绑 localhost**。它是本机开发控制台，不是多租户服务；
@@ -405,7 +417,7 @@ jagent rollback <hash|name>     热切换回历史版本
 | 执行态快照/恢复/分叉 | ✅（marshal 挂起 Fiber） |
 | 证据驱动自进化 + 谱系 | ✅（场景回放 + 准入 + 回滚） |
 | 单二进制 | ✅ ~980KB |
-| 内置 Web 控制台（SSE + 时间旅行可视化） | ✅ `--web` |
+| 内置 Web 控制台（DSH 风格，SSE + 时间旅行可视化） | ✅ `--web` |
 
 ## 开发
 

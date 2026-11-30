@@ -294,6 +294,9 @@ SSE 解析器 `sse-parser` 与传输 `http-stream` 可直接复用。
 - **静态资源**：`tools/embed.janet` 把 `web/index.html` 转成
   `src/jagent/web_assets.janet`（`%j` 字面量），`jpm build` 时一起进二进制。
 - **安全**：仅 localhost、无鉴权；不要 `--host 0.0.0.0` 暴露。
+- **视觉**：`web/index.html` 的色阶、圆角、边框与双栏框架对齐 DeepSeek Harness
+  的 Web 客户端（见 NOTICE）；`?static=1` 关闭 SSE、`?tab=config|snapshots|lineage`
+  深链侧栏，二者用于无头浏览器截图与文档。
 
 一个易踩的坑：`agent/run` 里的 turn fiber 必须由**小作用域**的
 `make-loop-fiber` 创建，否则闭包会捕获调用者的 `opts`（其中可能含 UI/HTTP 句柄），

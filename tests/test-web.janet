@@ -70,9 +70,10 @@
   (fn []
     (def page (http "GET" "/"))
     (t/eq 200 (page :status))
-    (t/ok (string/find "jagent console" (page :body)))
+    (t/ok (string/find "<title>jagent</title>" (page :body)))
     (t/ok (string/find "EventSource" (page :body)))
-    (t/ok (string/find "api/prompt" (page :body)))))
+    (t/ok (string/find "api/prompt" (page :body)))
+    (t/ok (string/find "DeepSeek Harness" (page :body)) "design attribution present")))
 
 (t/test "state reports config, session and messages"
   (fn []
