@@ -8,6 +8,9 @@
 ```
 $ ./build/jagent --provider mock --script examples/mock-hello.janet -p "hi"
 Hello! I am jagent, running fully offline.
+
+$ ./build/jagent --web
+jagent web console  http://127.0.0.1:7788/
 ```
 
 ---
@@ -54,7 +57,60 @@ janet src/main.janet --provider mock --script examples/mock-tools.janet \
   --cwd /tmp/ws -p "summarize sample.txt"
 ```
 
+### Web 控制台（`--web`）
+
+```bash
+./build/jagent --web                 # http://127.0.0.1:7788
+./build/jagent --web --port 0        # 随机端口
+./build/jagent web                   # 子命令形式
+```
+
+单文件、零依赖、编译进二进制的本地控制台（`web/index.html` + `src/jagent/web.janet`）：
+
+- **对话流**：SSE 增量文本、工具调用可折叠卡片（参数/输出/错误红标）、思考状态。
+- **运行中 Steer / Stop**：输入框在 turn 运行时切到 steer，POST 到 `:state :steer`，
+  在下一个 effect 边界注入；Stop 置 cancel。
+- **会话树**：每条事件可点击 → fork；`rewind` 与 `/tree` 语义一致。
+- **时间旅行**：`snapshot next tool call` 武装下一次工具调用，自动 marshal 挂起 Fiber；
+  快照列表可 **restore** 并可选注入一个伪造的工具结果 → 同一瞬间的执行分叉。
+- **自进化**：lineage 列表 + rollback；`/api/evolve` 可提交候选插件并展示证据。
+- **配置**：看到 provider / model / base url / key 是否存在；保存会写
+  `~/.jagent/config.janet`（0600）并**热更新**运行中的 ctx，无需重启。
+
+HTTP 接口（全部 localhost，无需鉴权，见下）：
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| GET | `/` | 内嵌单文件控制台 |
+| GET | `/events` | SSE 事件流（`text-delta`/`tool-call`/`tool-result`/`turn-end`/`snapshot`…） |
+| GET | `/api/state` | busy、config、session、messages、events |
+| POST | `/api/prompt` | 开一轮（异步，事件走 SSE） |
+| POST | `/api/steer` ・ `/api/cancel` | 中途引导 / 停止 |
+| GET | `/api/session` `/api/lineage` `/api/snapshots` | 树、谱系、快照 |
+| POST | `/api/fork` `/api/rewind` `/api/new` | 会话树操作 |
+| POST | `/api/snapshot` `/api/restore` | 武装快照 / 恢复（可 `value` 注入） |
+| POST | `/api/evolve` `/api/rollback` | 准入候选 / 热回滚 |
+| GET/POST | `/api/config` | 读取 / 保存模型配置 |
+
+> 自举证据：控制台的 Cmd/Ctrl+K / Esc 快捷键片段就是 jagent 自己在 OpenCode 网关上
+> 生成并合入的（`session s_1796047582`），验证了"模型 → 工具 → 自身源码"的闭环。
+
+安全：只 bind `127.0.0.1`，无鉴权；任何本机进程都能调用，所以不要用 `--host 0.0.0.0`
+把它暴露到网络。API key 只写不读（`/api/config` 只返回 `hasKey`）。
+
 ### 接真实模型
+
+jagent 与 DSH 使用同一套 OpenCode 网关（Anthropic 协议）：
+
+```janet
+@{:provider :anthropic
+  :model "deepseek-v4.1-flash"
+  :base-url "https://opencode.ai/inference/go/anthropic"
+  :api-key "…"}                       # ~/.jagent/config.janet, mode 600
+```
+
+网关要求 `x-opencode-session` 头；jagent 在 base-url 含 `opencode` 时自动按会话 id
+生成（`jagent-<session>`），无需手写。也可以用任意 OpenAI 兼容端点：
 
 ```bash
 export OPENAI_API_KEY=sk-...          # 或 ANTHROPIC_API_KEY / DEEPSEEK_API_KEY
@@ -82,9 +138,10 @@ janet src/main.janet --provider anthropic --model claude-sonnet-4-5 -p "hi"
 ### 编译单二进制
 
 ```bash
-jpm build                # -> build/jagent  (932 KB, 无运行时依赖)
+make build               # 先内嵌 web/index.html，再 jpm build
+# -> build/jagent  (~980 KB, 无运行时依赖)
 ./build/jagent --version
-make test                # 110 个测试，12 个套件
+make test                # 118 个测试，13 个套件
 ```
 
 ---
@@ -136,7 +193,11 @@ printf '%s\n' \
 流式事件以 `{"type":"text-delta"|"tool-call"|"tool-result"|"status"|"event"}` 行推送；
 `steer`/`cancel` 在 `prompt` 执行期间仍然可用。
 
-### 4. SDK
+### 4. Web（`--web`）
+
+见上文“Web 控制台”。
+
+### 5. SDK
 
 ```janet
 (import jagent/agent :as agent)
@@ -170,12 +231,15 @@ src/jagent/
   evolve.janet            场景回放、准入、lineage、提交、回滚、进化工具
   agent.janet             SDK：组装 harness、run/steer/cancel/fork/snapshot
   ui.janet                REPL/print/JSON 三种前端（同一事件流）
+  web.janet               内嵌 HTTP + SSE 控制台（net/ev，无依赖）
+  web_assets.janet        由 tools/embed.janet 生成的单文件 HTML
   config.janet            默认值 < 配置文件 < 环境变量 < CLI
   json.janet              零依赖 JSON 编解码（约 340 行）
+web/index.html            控制台源码（对话、树、谱系、快照、配置）
 src/plugins/
   core.janet              唯一接触外部世界的插件：六个 effect + 六个工具
   evolution.janet         挂载自进化工具
-tests/                    12 个套件 / 110 个断言
+tests/                    13 个套件 / 118 个断言
 examples/                 三个离线演示 + mock 脚本 + 候选插件
 ```
 
@@ -317,8 +381,10 @@ jagent rollback <hash|name>     热切换回历史版本
 - **HTTPS 交给 curl**。Janet 核没有 TLS 模块；`curl` 在目标平台上无处不在，
   请求体走临时文件（避免大历史塞满管道），SSE 通过 `ev/read` 异步读，
   流式输出与中途 steer 都不阻塞。
-- **没有全屏 TUI**。REPL 是流式 + ANSI 状态行 + 内置命令；TUI 的 ROI 不如
-  把精力花在 effect 边界和快照上。
+- **没有全屏 TUI，但有本地 Web 控制台**。终端保持原生滚屏/复制/管道组合；
+  需要可视化（会话树、执行态分叉、进化谱系）时用 `--web`，仍是同一个无特权内核。
+- **Web 无鉴权，只绑 localhost**。它是本机开发控制台，不是多租户服务；
+  需要远程访问请自己套 SSH 隧道或反代。
 - **沙箱隔离的是能力，不是 CPU**。`eval` 可以耗 CPU（恶意代码），但它无法
   访问 OS；硬超时请用 `bash` 工具或把 jagent 当子进程跑。文档与测试都写清了这条边界。
 - **进化评估用 mock 模型 + 固定场景**。离线、毫秒级、确定性；真实模型的
@@ -338,7 +404,8 @@ jagent rollback <hash|name>     热切换回历史版本
 | 原生 codemode | ✅（能力域，无外部沙箱） |
 | 执行态快照/恢复/分叉 | ✅（marshal 挂起 Fiber） |
 | 证据驱动自进化 + 谱系 | ✅（场景回放 + 准入 + 回滚） |
-| 单二进制 | ✅ 932KB |
+| 单二进制 | ✅ ~980KB |
+| 内置 Web 控制台（SSE + 时间旅行可视化） | ✅ `--web` |
 
 ## 开发
 
@@ -346,6 +413,7 @@ jagent rollback <hash|name>     热切换回历史版本
 make test                            # 12 个套件
 janet tests/test-sandbox.janet       # 单跑一个套件
 janet tools/check-parens.janet src/jagent/*.janet   # 括号平衡检查
+janet tools/embed.janet                              # 改完 web/index.html 后重新内嵌
 jpm build                            # 单二进制
 ```
 

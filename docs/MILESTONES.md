@@ -86,17 +86,40 @@ janet tests/test-evolve.janet
 期望：v1 admitted → v2 admitted（parent=v1）→ 拒绝 read 的候选 rejected
 （read-tool 失败）→ 越权候选 compile error → rollback 后 `shout` 消失。
 
+## M5 — 内置 Web 控制台（附加）
+
+**交付物**
+- `src/jagent/web.janet`：`net/ev` HTTP 服务、SSE 广播、REST 命令、
+  配置热更新、快照武装/恢复、进化/回滚接口。
+- `web/index.html`：零依赖单文件控制台（对话流、工具卡片、会话树、
+  lineage、快照时间旅行、config 面板、Steer/Stop）。
+- `tools/embed.janet`：构建期把 HTML 内嵌为 `web_assets.janet`。
+- `--web` / `--port` / `--host` 与 `jagent web` 子命令。
+- 与 DSH 相同的 OpenCode 网关支持：`x-opencode-session` 自动头、
+  `thinking_delta` 收集、非 SSE 错误体识别。
+
+自举：`Cmd/Ctrl+K` 聚焦 / `Esc` 清空的片段由 jagent 本身在 OpenCode 网关上生成后合入。
+
+**验收**
+```bash
+make build
+./build/jagent --web --port 7788 &
+curl -s localhost:7788/api/state | head -c 200
+janet tests/test-web.janet        # 8 tests：HTML、state、SSE、prompt、fork、
+                                  # snapshot+restore、config、evolve、shutdown
+```
+
 ## 总体验收
 
 ```bash
-make test        # 12 suites / 110 tests，全绿
-jpm build        # build/jagent, 932KB
+make test        # 13 suites / 118 tests，全绿
+make build       # build/jagent, ~950KB
 ./build/jagent --version
 ```
 
 ## 未做 / 后续
 
-- 全屏 TUI（当前为流式 REPL）。
+- 全屏终端 TUI（当前为流式 REPL + 本地 Web 控制台）。
 - 硬 CPU/内存配额（`eval` 只隔离能力；硬超时用 `bash` 或子进程）。
 - 多 Agent 蜂群与 Unix Socket REPL（架构留了 `ev/spawn` + 独立 env 的口子）。
 - 在线进化指标（当前准入用离线确定性场景；上线后可接真实轨迹回归）。

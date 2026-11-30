@@ -12,7 +12,7 @@ Agent 的一轮对话是一个**挂起在 yield 上的 Fiber**；它只发出
 
 ```
                         ┌──────────────────────────────┐
-   REPL / print / JSON  │ src/jagent/ui.janet          │
+  REPL/print/JSON/web   │ src/jagent/ui.janet          │
    ────────────────────►│ (增量文本、工具行、状态)       │
                         └──────────────┬───────────────┘
                                        │ ctx :ui
@@ -42,6 +42,8 @@ Agent 的一轮对话是一个**挂起在 yield 上的 Fiber**；它只发出
 
 `agent.janet` 是组装层：建 ctx、挂 core/evolution、建 session、暴露
 run/steer/cancel/fork/snapshot。`main.janet` 只做 CLI 与输入路由。
+`web.janet` 是一个前端适配器：把 `ui` 的 JSON 事件广播成 SSE，把 POST 请求翻译成
+同一组 SDK 调用。它不碰 loop、不碰 provider。
 
 ## 2. Harness（微 Cordis）
 
@@ -276,9 +278,31 @@ mock 脚本、期望的最终文本 / 工具序列 / 工具输出子串 / 是否
 在 `llm.janet` 增加 `*-complete`，返回统一结构，在 `complete` 的 `case` 注册；
 SSE 解析器 `sse-parser` 与传输 `http-stream` 可直接复用。
 
-## 12. 测试策略
+## 12. Web 控制台
+
+`jagent --web` 启动 `net/listen 127.0.0.1:<port>`，accept 循环为每个连接开一个 ev fiber。
+
+- **SSE**：`GET /events` 升级为 `text/event-stream`；服务器为每个客户端维护一个
+  `ev/chan`，`ui` 的 `:emit` 回调把事件 `ev/give` 给所有客户端（写失败即摘除）。
+- **命令**：`POST /api/*` 解析 JSON（`util/keywordize`）后调用
+  `agent/run`、`agent/steer`、`agent/cancel`、`agent/fork`、`agent/restore!`、
+  `evolve/*`。`prompt` 在独立 ev fiber 中执行，HTTP 立即返回 `{"ok":true}`。
+- **快照武装**：`POST /api/snapshot` 置 `:arm-snapshot`；下一轮 `:tool/exec`
+  的 effect 钩子里 `snapshot/take`，随后广播 `snapshot` 事件。
+- **配置**：`GET/POST /api/config` 只读写 provider/model/base-url/key/budget；
+  key 只回 `hasKey`，写入后 `chmod 600` 并同步 live ctx。
+- **静态资源**：`tools/embed.janet` 把 `web/index.html` 转成
+  `src/jagent/web_assets.janet`（`%j` 字面量），`jpm build` 时一起进二进制。
+- **安全**：仅 localhost、无鉴权；不要 `--host 0.0.0.0` 暴露。
+
+一个易踩的坑：`agent/run` 里的 turn fiber 必须由**小作用域**的
+`make-loop-fiber` 创建，否则闭包会捕获调用者的 `opts`（其中可能含 UI/HTTP 句柄），
+`marshal` 快照时就会报 “can only marshal stream with unsafe flag”。
+
+## 13. 测试策略
 
 - 每个模块一个套件，独立进程运行（`tests/run.janet`），避免初始化顺序掩盖问题。
 - 确定性：mock provider、临时工作区、固定场景；没有网络依赖。
 - 覆盖：JSON 往返、fiber 效应顺序/预算、挂载回卷、会话分支与压缩、
-  沙箱逃逸矩阵、工具边界、快照注入、准入拒绝、CLI 四种模式。
+  沙箱逃逸矩阵、工具边界、快照注入、准入拒绝、CLI 四种模式、Web HTTP/SSE
+  （真实子进程 + 真 socket）。

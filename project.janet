@@ -11,6 +11,9 @@
   :entry "src/main.janet"
   :install true)
 
+(task "assets" "Embed web/index.html into src/jagent/web_assets.janet"
+  (shell "janet tools/embed.janet"))
+
 (task "test" "Run the test suite"
   (shell "janet tests/run.janet"))
 

@@ -10,6 +10,7 @@
 (import ./jagent/harness :as h)
 (import ./jagent/snapshot :as snapshot)
 (import ./jagent/evolve :as evolve)
+(import ./jagent/web :as web)
 
 (def VERSION "0.1.0")
 
@@ -69,6 +70,9 @@
       (do (put o :mode :print) (put o :prompt (next-arg)))
       (or (= a "-r") (= a "--repl")) (put o :mode :repl)
       (= a "--json") (put o :mode :json)
+      (= a "--web") (put o :mode :web)
+      (= a "--port") (put o :port (scan-number (next-arg)))
+      (= a "--host") (put o :host (next-arg))
       (= a "--provider") (put (o :overrides) :provider (keyword (next-arg)))
       (= a "--model") (put (o :overrides) :model (next-arg))
       (= a "--base-url") (put (o :overrides) :base-url (next-arg))
@@ -328,6 +332,29 @@
   (protect (os/proc-kill input-proc true))
   (print "bye"))
 
+(defn web-mode [o]
+  (def script (if (o :script) (load-script (o :script))))
+  (def session-file (o :session))
+  (when-let [cwd ((o :overrides) :cwd)] (os/cd (u/expand-home cwd)))
+  (def started
+    (protect
+     (web/start
+      {:port (or (o :port) 7788)
+       :host (or (o :host) "127.0.0.1")
+       :agent-opts {:overrides (o :overrides)
+                    :session-file session-file
+                    :mock-script script}})))
+  (unless (started 0)
+    (fail (string "cannot start web server: " (started 1)
+                  " (is the port busy? try --port 0)")))
+  (def srv (started 1))
+  (print (string "jagent web console  " (web/url srv)))
+  (print (string "  model " (u/get-in (srv :ctx) [:config :model])
+                 " · session " (((srv :agent) :session) :id)))
+  (print "  localhost only; ctrl-c to stop")
+  (file/flush stdout)
+  (ev/take (ev/chan)))
+
 (defn json-reply [id &opt result error]
   (def msg (if error
              {:jsonrpc "2.0" :id id :error {:code -32000 :message (string error)}}
@@ -509,6 +536,8 @@
       (slice raw 1)
       raw))
   (def o (parse-args argv))
+  (when-let [cfg-path (o :config)]
+    (setdyn :jagent/config (u/expand-home cfg-path)))
   (case (o :sub)
     "sessions" (cmd-sessions (o :sub-args))
     "tree" (cmd-tree (o :sub-args))
@@ -517,10 +546,12 @@
     "lineage" (cmd-lineage (o :sub-args))
     "evolve" (cmd-evolve (o :sub-args))
     "rollback" (cmd-rollback (o :sub-args))
+    "web" (web-mode (merge o {:mode :web}))
     "version" (print (string "jagent " VERSION))
     "help" (print usage-text)
     (case (o :mode)
       :print (if (o :prompt) (run-print o) (print usage-text))
       :json (json-mode o)
+      :web (web-mode o)
       :repl (if (o :prompt) (run-print o) (repl o))
       (repl o))))

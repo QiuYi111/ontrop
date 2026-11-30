@@ -6,14 +6,15 @@
   (if (string/has-prefix? "~" p) (string home (string/slice p 1)) p))
 
 (defn ensure-dir [path]
-  (def path (expand-home path))
+  (def p (expand-home path))
+  (def abs? (string/has-prefix? "/" p))
   (var acc "")
-  (each part (string/split "/" path)
+  (each part (string/split "/" p)
     (when (not (empty? part))
-      (set acc (string acc "/" part))
-      (def st (os/stat acc :mode))
-      (unless st (os/mkdir acc)) ))
-  path)
+      (set acc (if (empty? acc) part (string acc "/" part)))
+      (def target (if abs? (string "/" acc) acc))
+      (unless (os/stat target :mode) (os/mkdir target))))
+  p)
 
 (defn read-file
   "Read a file as a string, or nil when it does not exist."
@@ -77,17 +78,37 @@
   [s]
   (math/ceil (/ (length s) 3.6)))
 
+(defn utf8-cut
+  "Cut a string at a UTF-8 boundary <= n, so truncation never emits a partial
+  code point (which would poison JSON and terminals)."
+  [s n]
+  (def n (min n (length s)))
+  (var i 0)
+  (while (< i n)
+    (def b (in s i))
+    (def need (cond
+                (< b 0x80) 1
+                (and (>= b 0xc0) (< b 0xe0)) 2
+                (and (>= b 0xe0) (< b 0xf0)) 3
+                (>= b 0xf0) 4
+                1))
+    (if (> (+ i need) n) (break) (+= i need)))
+  (string/slice s 0 i))
+
 (defn truncate
   "Middle-truncate long text so prompts keep head and tail."
   [s max &opt tag]
   (if (<= (length s) max)
     s
-    (do
+    (if (< max 80)
+      (string (utf8-cut s max) "…")
+      (do
       (def half (math/floor (/ (- max 40) 2)))
-      (string (string/slice s 0 half)
+      (def head (utf8-cut s half))
+      (string head
               "\n… [" (or tag "truncated") " "
               (- (length s) (* 2 half)) " chars] …\n"
-              (string/slice s (- (length s) half))))))
+              (utf8-cut (string/slice s (- (length s) half)) half))))))
 
 (defn sh-quote [s]
   (string "'" (string/replace-all "'" "'\\''" s) "'"))
@@ -111,7 +132,7 @@
 
 (defn one-line [s &opt max]
   (def s (string/replace-all "\n" " " (string s)))
-  (if max (string/slice s 0 (min max (length s))) s))
+  (if max (utf8-cut s (min max (length s))) s))
 
 (def ansi
   {:reset "\x1b[0m" :bold "\x1b[1m" :dim "\x1b[2m" :italic "\x1b[3m"

@@ -50,6 +50,20 @@
     (put (ctx :config) :deny-tools (opts :deny-tools)))
   @{:ctx ctx :session sess :config cfg :fiber nil :last nil})
 
+(defn- make-loop-fiber
+  "Create the turn fiber in its own scope. Keeping the closure small matters:
+  a suspended fiber keeps its whole captured environment alive, and snapshot
+  marshaling must not reach the caller's UI/HTTP handles through it."
+  [ctx input]
+  (fiber/new (fn []
+               (try
+                 (loop/loop-fn ctx input)
+                 ([e f]
+                  (when (u/get-in ctx [:config :debug])
+                    (print "error: " e)
+                    (each fr (debug/stacktrace f 30) (print "   " fr)))
+                  (error e))))))
+
 (defn run
   "Run one user turn. opts are passed to effects/run-fiber
   (:on-effect is the snapshot hook)."
@@ -57,14 +71,7 @@
   (def ctx (agent :ctx))
   (def st (ctx :state))
   (put st :cancelled false)
-  (def fiber (fiber/new (fn []
-                          (try
-                            (loop/loop-fn ctx input)
-                            ([e f]
-                             (when (u/get-in ctx [:config :debug])
-                               (print "error: " e)
-                               (each fr (debug/stacktrace f 30) (print "   " fr)))
-                             (error e))))))
+  (def fiber (make-loop-fiber ctx input))
   (put agent :fiber fiber)
   (def user-hook (u/get-in (or opts @{}) [:on-effect]))
   (def hook (fn [c tag payload f]

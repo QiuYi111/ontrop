@@ -13,7 +13,9 @@
 (def default-dir (string u/home "/.jagent/sessions"))
 
 (defn session-dir []
-  (or (dyn :jagent/session-dir) default-dir))
+  (or (dyn :jagent/session-dir)
+      (os/getenv "JAGENT_SESSION_DIR")
+      default-dir))
 
 (defn make-session [&opt opts]
   (def opts (or opts @{}))

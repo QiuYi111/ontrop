@@ -6,7 +6,10 @@ JPM   ?= jpm
 
 all: build
 
-build:
+assets:
+	$(JANET) tools/embed.janet
+
+build: assets
 	$(JPM) build
 
 test:

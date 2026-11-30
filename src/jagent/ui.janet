@@ -18,7 +18,8 @@
 (defn make [&opt opts]
   (def opts (or opts @{}))
   (def mode (or (opts :mode) :repl))
-  (def json-mode? (= mode :json))
+  (def emit-fn (opts :emit))
+  (def json-mode? (or (= mode :json) (not (nil? emit-fn))))
   (def quiet? (= mode :print))
   (def color? (if (nil? (opts :color)) (not quiet?) (opts :color)))
   (setdyn :jagent/color color?)
@@ -26,7 +27,10 @@
   (defn p [style s]
     (if color? (u/paint style s) (string s)))
   (defn j [obj]
-    (out (string (json/encode (merge {:ts (os/time)} obj)) "\n")))
+    (def rec (merge {:ts (os/time)} obj))
+    (if emit-fn
+      (emit-fn rec)
+      (out (string (json/encode rec) "\n"))))
   (defn log [level msg]
     (cond
       json-mode? (j {:type "log" :level (string level) :message (string msg)})

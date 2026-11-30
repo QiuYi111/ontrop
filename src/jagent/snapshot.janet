@@ -32,7 +32,9 @@
   [rev fwd])
 
 (defn default-dir []
-  (or (dyn :jagent/snapshot-dir) (string u/home "/.jagent/snapshots")))
+  (or (dyn :jagent/snapshot-dir)
+      (os/getenv "JAGENT_SNAPSHOT_DIR")
+      (string u/home "/.jagent/snapshots")))
 
 (defn snapshot-path [&opt tag]
   (u/ensure-dir (default-dir))

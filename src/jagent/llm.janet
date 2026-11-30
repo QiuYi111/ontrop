@@ -104,6 +104,17 @@
       (def errtext (if (and (errbuf 0) (errbuf 1)) (string (errbuf 1)) ""))
       {:code (if (rc 0) (rc 1) -1) :stderr errtext :body (string raw)})))
 
+(defn- check-stream-error [result]
+  (def body (or (result :body) ""))
+  (when (and (not (empty? body))
+             (string/has-prefix? "{" (string/trim body))
+             (not (string/find "data:" body)))
+    (def parsed (protect (json/decode body)))
+    (when (parsed 0)
+      (def msg (or (json/get-in (parsed 1) ["error" "message"])
+                   (json/get-in (parsed 1) ["message"])))
+      (when msg (error (string "LLM error: " msg))))))
+
 (defn- http-error [code body]
   (def parsed (protect (json/decode body)))
   (def msg
@@ -264,6 +275,7 @@
                              :out (or (usage "completion_tokens") 0)})))))
   (def parser (sse-parser handle))
   (def result (http-stream cfg {:url url :headers headers :body (json/encode body)} parser))
+  (check-stream-error result)
   (when (state :error) (error (string "LLM error: " (state :error))))
   (when (not= 0 (result :code))
     (http-error (result :code) (if (empty? (result :stderr)) (result :body) (result :stderr))))
@@ -297,9 +309,15 @@
            (if (and tools (not (empty? tools))) {:tools (map tool->anthropic tools)} {})))
   (def base (string/replace-all "/$" "" (cfg :base-url)))
   (def url (string base "/v1/messages"))
-  (def headers {"x-api-key" (cfg :api-key)
-                "anthropic-version" "2023-06-01"})
+  (def headers @{"x-api-key" (cfg :api-key)
+                 "anthropic-version" "2023-06-01"})
+  (def oc-session
+    (or (cfg :opencode-session)
+        (when (string/find "opencode" (or (cfg :base-url) ""))
+          (string "jagent-" (or (u/get-in ctx [:session :id]) (u/uid))))))
+  (when oc-session (put headers "x-opencode-session" oc-session))
   (def state @{:content (buffer/new 1024)
+               :thinking (buffer/new 256)
                :calls @{}      # index -> @{:id :name :json}
                :usage @{:in 0 :out 0}
                :stop nil
@@ -333,6 +351,9 @@
               (when-let [t (delta "text")]
                 (buffer/push-string (state :content) t)
                 (when-let [cb (opts :on-delta)] (cb t)))
+              "thinking_delta"
+              (when-let [t (delta "thinking")]
+                (buffer/push-string (state :thinking) t))
               "input_json_delta"
               (when-let [cur (get (state :calls) idx)]
                 (when-let [p (delta "partial_json")]
@@ -348,6 +369,7 @@
     )
   (def parser (sse-parser handle))
   (def result (http-stream cfg {:url url :headers headers :body (json/encode body)} parser))
+  (check-stream-error result)
   (when (state :error) (error (string "LLM error: " (string/format "%j" (state :error)))))
   (when (not= 0 (result :code))
     (http-error (result :code) (if (empty? (result :stderr)) (result :body) (result :stderr))))
@@ -358,6 +380,7 @@
     (array/push calls {:id (cur :id) :name (cur :name)
                        :arguments (if (parsed 0) (parsed 1) @{})}))
   {:content (string (state :content))
+   :thinking (string (state :thinking))
    :tool-calls (if (empty? calls) nil calls)
    :usage (state :usage)
    :stop-reason (state :stop)

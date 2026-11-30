@@ -19,7 +19,9 @@
 (import ../plugins/core :as core)
 
 (defn lineage-dir []
-  (or (dyn :jagent/lineage-dir) (string u/home "/.jagent/lineage")))
+  (or (dyn :jagent/lineage-dir)
+      (os/getenv "JAGENT_LINEAGE_DIR")
+      (string u/home "/.jagent/lineage")))
 
 (defn- index-path [&opt dir]
   (string (or dir (lineage-dir)) "/index.janet"))
