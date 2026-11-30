@@ -10,6 +10,7 @@ assets:
 	$(JANET) tools/embed.janet
 
 build: assets
+	@touch src/main.janet   # jpm caches on the entry mtime; force re-embed
 	$(JPM) build
 
 test:
