@@ -46,7 +46,7 @@
   []
   (when (tty?)
     (set *saved* (string/trim (capture "stty -g" 2)))
-    (os/execute ["/bin/sh" "-c" "stty raw -echo"] :p)
+    (os/execute ["/bin/sh" "-c" "stty raw -echo opost onlcr"] :p)
     (ensure-width)
     true))
 
@@ -238,6 +238,40 @@
 
 (defn clear-screen []
   (write "\x1b[2J\x1b[H"))
+
+(defn cut-ansi
+  "Truncate an ANSI-styled string to maxw display cells, preserving escape
+  sequences and appending an ellipsis when content was dropped."
+  [s maxw]
+  (def out (buffer/new (length s)))
+  (var w 0)
+  (var i 0)
+  (def n (length s))
+  (var cut false)
+  (while (< i n)
+    (def b (in s i))
+    (if (= b 0x1b)
+      (do
+        (def start i)
+        (++ i)
+        (when (and (< i n) (= (in s i) 0x5b))
+          (++ i)
+          (while (and (< i n) (let [c (in s i)] (or (< c 0x40) (> c 0x7e)))) (++ i))
+          (when (< i n) (++ i)))
+        (buffer/push-string out (string/slice s start i)))
+      (do
+        (def [len cp] (utf8-step s i))
+        (def cw (char-width cp))
+        (if (> (+ w cw) (max 1 (- maxw 1)))
+          (do (set cut true) (set i n))
+          (do
+            (buffer/push-string out (string/slice s i (+ i len)))
+            (+= w cw)
+            (set i (+ i len)))))))
+  (when cut
+    (buffer/push-string out "…")
+    (when (theme/enabled?) (buffer/push-string out "\x1b[0m")))
+  (string out))
 
 (defn cut-display
   "Longest prefix of s whose display width is <= maxw (UTF-8 safe)."

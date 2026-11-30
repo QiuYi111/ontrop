@@ -88,8 +88,10 @@
                       "--script" "examples/mock-tools.janet"]
                     "summarize\n/quit\n"))
     (t/eq 0 (r :code))
-    (t/ok (string/find "✓ read sample.txt" (r :out)))
+    (t/ok (string/find "✓ read" (r :out)))
+    (t/ok (string/find "sample.txt" (r :out)))
     (t/ok (string/find "✓ bash" (r :out)))
+    (t/ok (string/find "lines" (r :out)))
     (t/ok (string/find "sample.txt has 3 lines" (r :out)))
     (t/ok (string/find "steps" (r :out)))))
 

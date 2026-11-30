@@ -103,13 +103,15 @@
     (string (theme/red "compact failed: ") (r 1))))
 
 (defn cmd-expand [ctx args]
-  (def outs (or (ctx :state :tool-outputs) @[]))
+  (def outs (or ((ctx :state) :tool-outputs) @[]))
   (if (empty? outs)
     (theme/dim "no tool output in this session")
     (do
-      (def n (or (scan-number (first args)) 1))
-      (def item (get outs (max 0 (- (length outs) n))))
-      (string (theme/dim (string "[" (item :name) "]")) "\n" (item :content)))))
+      (def id (or (scan-number (first args)) ((last outs) :id)))
+      (def item (some |(when (= id ($ :id)) $) outs))
+      (if item
+        (string (theme/dim (string "[" (item :name) " #" (item :id) "]")) "\n" (item :content))
+        (theme/dim (string "no output #" id))))))
 
 (defn cmd-session [ctx args]
   (def s (ctx :session))

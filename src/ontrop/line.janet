@@ -56,7 +56,7 @@
 
 (defn- ghost-suffix [ed]
   (def m (ed :menu))
-  (when (and m (not (empty? m)))
+  (when (and m (= 1 (length m)))
     (def best ((first m) :insert))
     (def buf (ed :buf))
     (when (and best (> (length best) (length buf))
@@ -83,7 +83,7 @@
 (defn render! [ed]
   (unless (ed :silent)
     (def width (term/width))
-    (def p (prompt-text ed))
+    (def p (term/cut-ansi (prompt-text ed) (max 10 (- width 16))))
     (def pw (term/display-width (term/strip-ansi p)))
     (def avail (max 8 (- width pw 2)))
     (def win (visible-window ed avail))
@@ -99,14 +99,14 @@
     (when (and menu (not (empty? menu)))
       (def shown (slice menu 0 (min (ed :max-menu) (length menu))))
       (each entry shown
-        (w "\n")
+        (w (theme/newline))
         (def i (index-of shown entry))
         (def selected (= i (ed :sel)))
-        (def bullet (if selected (theme/accent "❯") " "))
+        (def bullet (if selected (theme/accent "▸") " "))
         (def name (if selected (theme/accent (entry :label)) (theme/bold (entry :label))))
         (def summary (theme/dim (string "  " (or (entry :summary) ""))))
-        (w (string "  " bullet " " name
-                   (term/cut-display (string summary) (max 10 (- width 12))))))
+        (w (term/cut-ansi (string "  " bullet " " name summary)
+                          (max 10 (- width 2)))))
       (w (string "\x1b[" (length shown) "A")))
     (w "\r")
     (def col (+ pw (term/display-width (win :pre)) (win :cursor)))
@@ -237,7 +237,7 @@
     (w "\r\x1b[J")
     (w (string (prompt-text ed)))
     (w text)
-    (w "\n"))
+    (w (theme/newline)))
   (when (not (empty? text))
     (array/push (ed :history) text)
     (set (ed :hidx) (length (ed :history))))

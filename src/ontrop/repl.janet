@@ -34,7 +34,7 @@
   (def busy? (st :busy))
   (theme/prompt-line (ctx)
                      {:tokens (st :tokens)
-                      :status (when busy?
+                      :status (when (and busy? (not (st :streaming)))
                                 (string (theme/spinner-frame (st :frame))
                                         " " (or (st :status) "working")))}))
 
@@ -45,7 +45,13 @@
 
 (defn- write-line! [st s]
   (line/erase! (ed))
-  (theme/write (string s "\n"))
+  (theme/write (string s (theme/newline)))
+  (line/render! (ed)))
+
+(defn- emit-lines! [st lines]
+  (line/erase! (ed))
+  (each l lines
+    (theme/write (string l (theme/newline))))
   (line/render! (ed)))
 
 (defn- short-args [args]
@@ -55,32 +61,123 @@
 (defn- count-lines [s]
   (length (u/lines (string s))))
 
+(defn- rel-path [p]
+  (def cwd (string (os/cwd) "/"))
+  (def p (string p))
+  (if (string/has-prefix? cwd p) (string/slice p (length cwd)) p))
+
+(defn- strip-cd [cmd]
+  (def prefix (string "cd " (u/sh-quote (os/cwd)) " && "))
+  (def cmd (string cmd))
+  (if (string/has-prefix? prefix cmd) (string/slice cmd (length prefix)) cmd))
+
+(defn- read-total [content]
+  (def line (first (u/lines content)))
+  (def i (string/find " of " line))
+  (if i (scan-number (string/slice line (+ i 4))) nil))
+
+(defn- bash-exit [content]
+  (var code nil)
+  (each l (u/lines content)
+    (when (string/has-prefix? "exit: " l)
+      (set code (scan-number (string/slice l 6)))))
+  code)
+
+(defn- plural [n word]
+  (string n " " word (if (= n 1) "" "s")))
+
+(defn- first-n [arr n] (slice arr 0 (min n (length arr))))
+(defn- last-n [arr n] (slice arr (max 0 (- (length arr) n)) (length arr)))
+
+(defn- body-lines [content]
+  (def ls (filter |(not (string/has-prefix? "exit: " $)) (u/lines content)))
+  (while (and (not (empty? ls)) (empty? (string/trim (last ls))))
+    (array/pop ls))
+  ls)
+
 (defn- tool-target [name args]
   (def a (or args @{}))
   (case name
-    "read" (string (a :path))
-    "write" (string (a :path))
-    "edit" (string (a :path)
-                   "  " (theme/green (string "+" (count-lines (or (a :new) ""))))
-                   " " (theme/red (string "-" (count-lines (or (a :old) "")))))
-    "grep" (string "\"" (a :pattern) "\"")
-    "bash" (string "$ " (u/one-line (or (a :command) "") 60))
-    "eval" (string (u/one-line (or (a :code) "") 60))
-    (short-args args)))
+    "read" (rel-path (or (a :path) ""))
+    "write" (rel-path (or (a :path) ""))
+    "edit" (rel-path (or (a :path) ""))
+    "grep" (string "\"" (or (a :pattern) "") "\"")
+    "bash" (strip-cd (or (a :command) ""))
+    "eval" (u/one-line (or (a :code) "") 60)
+    (u/one-line (string/format "%j" a) 60)))
 
-(defn- fold-output [content]
-  (def lines (u/lines content))
-  (def n (length lines))
-  (if (<= n 3)
-    (string/join lines "\n")
-    (string (string/join (slice lines 0 2) "\n")
-            "\n" (theme/dim (string "… +" (- n 2) " lines  (/expand)")))))
+(defn- tool-report
+  "Per-tool summarization: what belongs on the headline, what is worth a
+  preview, and how many lines were folded. Returns
+  {:meta string :bad bool :preview @[styled-line ...] :folded int}."
+  [name args content is-err]
+  (def a (or args @{}))
+  (case name
+    "read"
+    (if is-err
+      {:meta (u/one-line content 60) :bad true :preview @[] :folded 0}
+      {:meta (plural (or (read-total content) (length (u/lines content))) "line")
+       :bad false :preview @[] :folded 0})
+
+    "write"
+    {:meta (if is-err (u/one-line content 60) "written") :bad is-err :preview @[] :folded 0}
+
+    "edit"
+    (do
+      (def old-lines (u/lines (string (or (a :old) ""))))
+      (def new-lines (u/lines (string (or (a :new) ""))))
+      (def diff (array/concat
+                 (map |(theme/red (string "- " $)) (first-n old-lines 6))
+                 (map |(theme/green (string "+ " $)) (first-n new-lines 6))))
+      {:meta (string (theme/green (string "+" (length new-lines))) " "
+                     (theme/red (string "-" (length old-lines))))
+       :bad is-err
+       :preview (if is-err @[] diff)
+       :folded (if is-err 0 (+ (length old-lines) (length new-lines)))})
+
+    "bash"
+    (do
+      (def code (bash-exit content))
+      (def body (body-lines content))
+      (if (or is-err (and (number? code) (not= 0 code)))
+        {:meta (string "exit " (or code "?"))
+         :bad true
+         :preview (map |(theme/red $) (last-n body 8))
+         :folded 0}
+        {:meta (if (empty? body) "ok" (plural (length body) "line"))
+         :bad false
+         :preview (if (and (not (empty? body)) (<= (length body) 8))
+                    (map |(theme/dim (string/trim $)) (first-n body 2))
+                    @[])
+         :folded (if (> (length body) 2) (- (length body) 2) 0)}))
+
+    "grep"
+    (if (or is-err (string/find "no matches" content))
+      {:meta (if is-err (u/one-line content 60) "no matches") :bad is-err :preview @[] :folded 0}
+      (do
+        (def hits (length (filter |(not (empty? (string/trim $))) (u/lines content))))
+        {:meta (plural hits "hit")
+         :bad false
+         :preview (map |(theme/dim (string/trim $)) (first-n (u/lines content) 2))
+         :folded (max 0 (- hits 2))}))
+
+    "eval"
+    {:meta (if is-err "" "ok")
+     :bad is-err
+     :preview (if (empty? (string/trim content)) @[]
+                 (map |(theme/dim (string/trim $)) (first-n (u/lines content) 2)))
+     :folded (max 0 (- (length (u/lines content)) 2))}
+
+    {:meta "" :bad is-err
+     :preview (if (empty? (string/trim content)) @[]
+                 @[(theme/dim (u/one-line content 120))])
+     :folded 0}))
 
 (defn- make-ui [st]
   (def md @{:stream nil})
   (defn ensure-md []
     (or (md :stream)
-        (let [s (theme/make-stream (fn [l] (theme/write (string l "\n"))))]
+        (let [s (theme/make-stream (fn [l] (theme/write (string l (theme/newline)))))]
           (put md :stream s)
           s)))
   (defn end-md []
@@ -90,17 +187,24 @@
   @{:mode :repl :json? false :quiet? false :color? (theme/enabled?)
     :delta (fn [t]
              (put st :streaming true)
+             (when (st :status) (put st :status nil))
              (line/erase! (ed))
              (((ensure-md) :feed) t)
              (line/render! (ed)))
     :status (fn [s]
               (put st :status s)
               (when s (line/render! (ed))))
-    :end-stream (fn [] (put st :streaming false) (end-md))
-    :tool-start (fn [name args]
-                  (end-md)
+    :end-stream (fn []
                   (put st :streaming false)
-                  (put st :tool-t0 (os/time))
+                  (line/erase! (ed))
+                  (end-md)
+                  (line/render! (ed)))
+    :tool-start (fn [name args]
+                  (line/erase! (ed))
+                  (end-md)
+                  (line/render! (ed))
+                  (put st :streaming false)
+                  (put st :tool-t0 (os/clock :monotonic))
                   (put st :tool-name name)
                   (put st :tool-target (tool-target name args))
                   (put st :tool-args args)
@@ -108,31 +212,37 @@
                   (line/render! (ed)))
     :tool-end (fn [name result]
                 (put st :status nil)
-                (def started (or (st :tool-t0) (os/time)))
-                (def ms (math/floor (* 1000 (- (os/time) started))))
+                (def started (or (st :tool-t0) (os/clock :monotonic)))
+                (def ms (math/round (* 1000 (- (os/clock :monotonic) started))))
                 (def is-err (result :is-error))
                 (def content (string (or (result :content) "")))
-                (array/push (or (st :outputs) @[]) {:name name :content content})
+                (def id (inc (or (st :output-id) 0)))
+                (put st :output-id id)
+                (array/push (st :outputs) {:id id :name name :content content
+                                           :args (st :tool-args)})
                 (when (> (length (st :outputs)) 30) (array/remove (st :outputs) 0 1))
-                (def glyph (if is-err (theme/red "✗") (theme/green "✓")))
-                (def target (or (st :tool-target) ""))
-                (def body (if is-err (u/one-line content 120) (fold-output content)))
-                (write-line! st
-                             (string "  " glyph " " (theme/bold (string name)) " "
-                                     (theme/dim target) " "
-                                     (theme/dim (string "(" ms "ms)"))
-                                     (if (empty? (string/trim body)) ""
-                                       (string "\n    " body))))
-                (when (and (= name "edit") (not is-err) (st :tool-args))
-                  (def a (st :tool-args))
-                  (def old-lines (slice (u/lines (string (or (a :old) ""))) 0 2))
-                  (def new-lines (slice (u/lines (string (or (a :new) ""))) 0 2))
-                  (line/erase! (ed))
-                  (each l old-lines
-                    (theme/line (string "      " (theme/red (string "- " l)))))
-                  (each l new-lines
-                    (theme/line (string "      " (theme/green (string "+ " l)))))
-                  (line/render! (ed))))
+                (def report (tool-report name (st :tool-args) content is-err))
+                (def width (max 40 (term/width)))
+                (def glyph (if (report :bad) (theme/red "✗") (theme/green "✓")))
+                (def verb (theme/bold (theme/cyan (string/format "%-6s" name))))
+                (def target (term/cut-ansi (theme/dim (or (st :tool-target) ""))
+                                           (max 12 (- width 10 (length (report :meta)) 10))))
+                (def meta (if (report :bad) (theme/red (report :meta)) (theme/dim (report :meta))))
+                (def block @[""])
+                (array/push block
+                            (string "  " glyph " " verb " " target
+                                    (if (empty? (report :meta)) "" (string "  " meta))
+                                    " " (theme/rail "·") " "
+                                    (theme/dim (if (< ms 1) "<1ms" (string ms "ms")))))
+                (each p (report :preview)
+                  (array/push block (string "  " (theme/rail "│ ")
+                                           (term/cut-ansi p (max 20 (- width 8))))))
+                (when (> (report :folded) 0)
+                  (array/push block
+                              (string "  " (theme/rail "│ ")
+                                      (theme/dim (string "… +" (report :folded)
+                                                         " lines (/expand " id ")")))))
+                (emit-lines! st block))
     :info (fn [msg] (print-line! st (theme/dim (string "· " msg))))
     :error (fn [msg] (print-line! st (theme/red (string "! " msg))))
     :log (fn [level msg] (when (= level :warn) (print-line! st (theme/amber (string "! " msg)))))
@@ -258,7 +368,7 @@
   (when (<= depth 3)
     (each name (sort (os/dir dir))
       (unless (or (= name ".") (= name "..") (= name ".git") (= name "build")
-                  (= name "node_modules") (= name ".ontrop"))
+                  (= name ".build") (= name "node_modules") (= name ".ontrop"))
         (def rel (if (empty? base) name (string base "/" name)))
         (def full (string dir "/" name))
         (def st (os/stat full :mode))
@@ -320,6 +430,7 @@
   (put st :agent a)
   (put st :ctx (a :ctx))
   (put ((a :ctx) :state) :busy false)
+  (put ((a :ctx) :state) :tool-outputs (st :outputs))
   (refresh! st)
   (def ch (ev/chan 128))
   (def tty? (term/tty?))

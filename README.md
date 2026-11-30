@@ -212,6 +212,12 @@ Lisp 实时求值**放在同一个输入面里：
 在挂载时通过 `h/register-command!` 注册；卸载插件时 LIFO 清理会同时移除命令和补全。
 自进化新增的插件因此可以"长"出自己的 slash 命令，回滚时自动消失。
 
+颜色遵循 `NO_COLOR` / `TERM=dumb` / 非 TTY；如果宿主环境导出了 `NO_COLOR` 但你想强制
+彩色，用 `ONTROP_COLOR=1 ./build/ontrop`（`ONTROP_COLOR=0` 反之）。工具行按类型渲染：
+`read` 只报行数，`bash` 成功隐藏 `exit: 0`、失败展开末尾 8 行，`grep` 报命中数，
+`edit` 给红绿 diff；预览一律按终端宽度硬截断并带 `│` 导轨，折叠提示带
+`/expand <id>` 编号。
+
 输入层不引入 readline/ncurses/C 扩展：`term.janet` 用 `stty raw -echo` 进原始模式，
 让 `/bin/cat` 继承 stdin 把逐字节输入送进 `ev` 循环；`line.janet` 负责编辑、历史、
 补全与重绘。非 TTY（管道/CI）自动退回纯文本，不打印提示符。

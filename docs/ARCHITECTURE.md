@@ -283,8 +283,9 @@ SSE 解析器 `sse-parser` 与传输 `http-stream` 可直接复用。
 REPL 不是"读一行、跑一轮、打印"的循环，而是**边跑边编辑**：
 
 - **输入**：`term/start-input` 让 `/bin/cat` 继承 stdin，stdout 接到 `ev/read`；
-  `line.janet` 把字节流解码成按键。TTY 下先 `stty raw -echo`（退出时按 `stty -g`
-  保存的串恢复），非 TTY（管道/CI）自动关闭回显与提示符。没有 C 扩展、readline
+  `line.janet` 把字节流解码成按键。TTY 下先 `stty raw -echo opost onlcr`（保留输出
+  后处理，否则 `\n` 只下移不归零列，会出现阶梯错位；退出时按 `stty -g` 保存的串恢复），
+  非 TTY（管道/CI）自动关闭回显与提示符。所有输出行在 TTY 下写 `\r\n` 作为第二道保险。没有 C 扩展、readline
   或 ncurses。
 - **渲染**：只有一行是瞬态的 —— 提示符行。输出前 `
 \e[J` 擦掉这一行，写完
@@ -293,9 +294,10 @@ REPL 不是"读一行、跑一轮、打印"的循环，而是**边跑边编辑**
 - **流式 Markdown**：`theme/make-stream` 按行缓冲 token，识别标题、列表、引用、
   代码围栏、行内代码与粗体；代码行统一加 `│ ` 导轨。未完成的行留在 buffer，
   不会出现半句话闪烁。
-- **工具行**：`:tool-start` 把 spinner 和目标写进提示符；`:tool-end` 打印
-  `✓ name target (Nms)`，长输出折叠并在 `(ctx :state :tool-outputs)` 里保留，
-  `/expand` 展开。
+- **工具行**：`:tool-start` 把 spinner 和目标写进提示符；`:tool-end` 先擦掉提示符，
+  一次性批量写出 `✓ verb target  meta · Nms`（read 只报行数，bash 成功隐藏 exit 0、
+  失败展开末尾 8 行，grep 报命中数，edit 给红绿 diff），再重绘提示符。长输出折叠为
+  `… +N lines (/expand <id>)`，按 id 从 `:tool-outputs` 取回。
 - **turn 生命周期**：`agent/run` 在独立 `ev` fiber 中执行；主 fiber 继续消费按键。
   busy 时 Enter 进入 `:state :steer`，在下一个 effect 边界注入；Ctrl-C 置 cancel。
 - **快照**：`/snap` 置 `:snap-armed`，`on-effect` 钩子在下一个 `:tool/exec` /

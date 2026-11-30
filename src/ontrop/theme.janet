@@ -14,12 +14,22 @@
 (var *width* 100)
 
 (defn init!
-  "Configure output. :color false forces plain text (also implies pipes)."
+  "Configure output. ONTROP_COLOR=1 forces color on (useful when NO_COLOR is
+  exported by the surrounding environment); ONTROP_COLOR=0/NO_COLOR/TERM=dumb
+  disable it. :color false also disables."
   [&opt opts]
   (def opts (or opts @{}))
+  (def force (os/getenv "ONTROP_COLOR"))
   (def env-nocolor (not (empty? (or (os/getenv "NO_COLOR") ""))))
   (def dumb? (= "dumb" (or (os/getenv "TERM") "")))
-  (set *enabled* (and (not env-nocolor) (not dumb?) (if (nil? (opts :color)) true (opts :color))))
+  (set *enabled*
+       (cond
+         (= force "1") true
+         (= force "0") false
+         (not (nil? force)) false
+         env-nocolor false
+         dumb? false
+         :else (if (nil? (opts :color)) true (opts :color))))
   (when-let [w (opts :width)] (set *width* w))
   *enabled*)
 
@@ -43,10 +53,13 @@
   (file/write stdout s)
   (file/flush stdout))
 
+(defn newline []
+  (if *enabled* "\r\n" "\n"))
+
 (defn write [s] (out s))
 
 (defn line [s]
-  (out (string s "\n")))
+  (out (string s (newline))))
 
 (def spinner @["⠋" "⠙" "⠹" "⠸" "⠼" "⠴" "⠦" "⠧" "⠇" "⠏"])
 

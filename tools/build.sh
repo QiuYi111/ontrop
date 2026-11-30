@@ -32,6 +32,7 @@ if [ ! -f "$LIB" ]; then
   make -C "$SRC_DIR" -j"$JOBS" CFLAGS="-Os" >/dev/null
 fi
 
+touch src/main.janet   # jpm caches the image on the entry mtime
 jpm build
 
 CC="${CC:-cc}"
