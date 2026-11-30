@@ -1,5 +1,5 @@
 (import ./harness :as t)
-(import ../src/jagent/json :as json)
+(import ../src/ontrop/json :as json)
 
 (t/test "encode scalars"
   (fn []

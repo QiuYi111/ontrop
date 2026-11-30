@@ -140,7 +140,7 @@
    :magenta "\x1b[35m" :cyan "\x1b[36m" :gray "\x1b[90m"})
 
 (defn color-enabled? []
-  (and (dyn :jagent/color) true))
+  (and (dyn :ontrop/color) true))
 
 (defn paint [style s]
   (if (color-enabled?)

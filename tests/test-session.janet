@@ -1,6 +1,6 @@
 (import ./harness :as t)
-(import ../src/jagent/session :as s)
-(import ../src/jagent/util :as u)
+(import ../src/ontrop/session :as s)
+(import ../src/ontrop/util :as u)
 
 (t/test "append assigns ids, parents and timestamps"
   (fn []
@@ -63,7 +63,7 @@
 
 (t/test "persistence round trips"
   (fn []
-    (def path (string "/tmp/jagent-test-session-roundtrip-" (os/time) ".janetl"))
+    (def path (string "/tmp/ontrop-test-session-roundtrip-" (os/time) ".janetl"))
     (def sess (s/make-session {:file path}))
     (s/append! sess :user {:content "a\nb"})
     (s/append! sess :assistant {:content "中文 🙂"})
@@ -95,7 +95,7 @@
 
 (t/test "list-sessions finds logs"
   (fn []
-    (def dir "/tmp/jagent-test-sessions-list")
+    (def dir "/tmp/ontrop-test-sessions-list")
     (u/ensure-dir dir)
     (def sess (s/make-session {:file (string dir "/a.janetl")}))
     (s/append! sess :user {:content "x"})
@@ -104,7 +104,7 @@
 
 (t/test "branch! moves the log to a new file"
   (fn []
-    (def orig (string "/tmp/jagent-test-branch-a-" (os/time) ".janetl"))
+    (def orig (string "/tmp/ontrop-test-branch-a-" (os/time) ".janetl"))
     (def sess (s/make-session {:file orig}))
     (s/append! sess :user {:content "x"})
     (def f2 (s/branch! sess "-b"))

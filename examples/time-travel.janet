@@ -7,16 +7,16 @@
 # then resume the *same instant* twice with different tool results. The two
 # branches differ in execution, not just in message text.
 
-(import ../src/jagent/agent :as agent)
-(import ../src/jagent/snapshot :as snap)
-(import ../src/jagent/session :as session)
-(import ../src/jagent/ui :as ui)
-(import ../src/jagent/util :as u)
+(import ../src/ontrop/agent :as agent)
+(import ../src/ontrop/snapshot :as snap)
+(import ../src/ontrop/session :as session)
+(import ../src/ontrop/ui :as ui)
+(import ../src/ontrop/util :as u)
 
-(setdyn :jagent/snapshot-dir "/tmp/jagent-demo-snapshots")
-(setdyn :jagent/session-dir "/tmp/jagent-demo-sessions")
+(setdyn :ontrop/snapshot-dir "/tmp/ontrop-demo-snapshots")
+(setdyn :ontrop/session-dir "/tmp/ontrop-demo-sessions")
 
-(def ws (string "/tmp/jagent-demo-ws-" (os/time)))
+(def ws (string "/tmp/ontrop-demo-ws-" (os/time)))
 (u/ensure-dir ws)
 (u/write-file (string ws "/status.txt") "deploy: green\n")
 

@@ -1,7 +1,7 @@
 (import ./harness :as t)
-(import ../src/jagent/tools :as tools)
-(import ../src/jagent/harness :as h)
-(import ../src/jagent/util :as u)
+(import ../src/ontrop/tools :as tools)
+(import ../src/ontrop/harness :as h)
+(import ../src/ontrop/util :as u)
 
 (defn- ctx-for [dir]
   (def ctx (h/make-harness))
@@ -18,7 +18,7 @@
 (defn- content [x] (if (string? x) x (string (x :content))))
 (defn- failed? [x] (and (or (table? x) (struct? x)) (x :is-error)))
 
-(def ws (string "/tmp/jagent-test-tools-" (os/time)))
+(def ws (string "/tmp/ontrop-test-tools-" (os/time)))
 (u/ensure-dir ws)
 
 (t/test "read numbers lines with offset and limit"

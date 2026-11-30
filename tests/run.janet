@@ -5,7 +5,7 @@
 # Each test file is standalone (`janet tests/test-x.janet`), which keeps the
 # suite honest: no shared global state can hide a bug in module initialization.
 
-(import ../src/jagent/util :as u)
+(import ../src/ontrop/util :as u)
 
 (def skip @["harness.janet" "run.janet"])
 

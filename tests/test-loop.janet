@@ -1,14 +1,14 @@
 (import ./harness :as t)
-(import ../src/jagent/harness :as h)
-(import ../src/jagent/ui :as ui)
-(import ../src/jagent/session :as session)
-(import ../src/jagent/loop :as loop)
-(import ../src/jagent/effects :as effects)
-(import ../src/jagent/util :as u)
+(import ../src/ontrop/harness :as h)
+(import ../src/ontrop/ui :as ui)
+(import ../src/ontrop/session :as session)
+(import ../src/ontrop/loop :as loop)
+(import ../src/ontrop/effects :as effects)
+(import ../src/ontrop/util :as u)
 (import ../src/plugins/core :as core)
 
 (defn- make-ctx [script &opt overrides]
-  (def ws (string "/tmp/jagent-test-loop-" (os/time) "-" (math/floor (* 10000 (math/random)))))
+  (def ws (string "/tmp/ontrop-test-loop-" (os/time) "-" (math/floor (* 10000 (math/random)))))
   (u/ensure-dir ws)
   (def ctx (h/make-harness))
   (put ctx :config (merge {:provider :mock :model "mock" :cwd ws :max-steps 8

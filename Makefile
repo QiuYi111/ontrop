@@ -1,4 +1,4 @@
-# jagent -- Janet-native self-evolving agent
+# ontrop -- Janet-native self-evolving agent
 JANET ?= janet
 JPM   ?= jpm
 
@@ -9,9 +9,8 @@ all: build
 assets:
 	$(JANET) tools/embed.janet
 
-build: assets
-	@touch src/main.janet   # jpm caches on the entry mtime; force re-embed
-	$(JPM) build
+build:
+	@sh tools/build.sh
 
 test:
 	$(JANET) tests/run.janet
@@ -25,7 +24,7 @@ run:
 	$(JANET) src/main.janet --provider echo
 
 install: build
-	install -m 755 build/jagent /usr/local/bin/jagent
+	install -m 755 build/ontrop /usr/local/bin/ontrop
 
 clean:
 	rm -rf build

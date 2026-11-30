@@ -1,12 +1,12 @@
 (import ./harness :as t)
-(import ../src/jagent/evolve :as evolve)
-(import ../src/jagent/agent :as agent)
-(import ../src/jagent/harness :as h)
-(import ../src/jagent/ui :as ui)
-(import ../src/jagent/util :as u)
+(import ../src/ontrop/evolve :as evolve)
+(import ../src/ontrop/agent :as agent)
+(import ../src/ontrop/harness :as h)
+(import ../src/ontrop/ui :as ui)
+(import ../src/ontrop/util :as u)
 
 (defn- fresh-lineage []
-  (setdyn :jagent/lineage-dir (string "/tmp/jagent-test-lineage-" (os/time) "-"
+  (setdyn :ontrop/lineage-dir (string "/tmp/ontrop-test-lineage-" (os/time) "-"
                                      (math/floor (* 100000 (math/random))))))
 
 (def GOOD

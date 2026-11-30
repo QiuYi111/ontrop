@@ -1,8 +1,8 @@
 (import ./harness :as t)
-(import ../src/jagent/context :as c)
-(import ../src/jagent/harness :as h)
-(import ../src/jagent/ui :as ui)
-(import ../src/jagent/session :as session)
+(import ../src/ontrop/context :as c)
+(import ../src/ontrop/harness :as h)
+(import ../src/ontrop/ui :as ui)
+(import ../src/ontrop/session :as session)
 
 (defn- ctx []
   (def ctx (h/make-harness))
@@ -16,7 +16,7 @@
     (def cx (ctx))
     (h/add-tool cx {:name "read" :description "read a file" :fn (fn [a c] 1)})
     (def p (c/system-prompt cx))
-    (t/ok (string/find "jagent" p))
+    (t/ok (string/find "ontrop" p))
     (t/ok (string/find "working directory" p))
     (t/ok (string/find "- read: read a file" p))
     (t/ok (string/find "Janet notes" p))

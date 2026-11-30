@@ -6,13 +6,13 @@
 # then fails with "unhandled effect", which is the proof that there is no
 # privileged kernel.
 
-(import ../jagent/util :as u)
-(import ../jagent/harness :as h)
-(import ../jagent/session :as session)
-(import ../jagent/context :as context)
-(import ../jagent/llm :as llm)
-(import ../jagent/tools :as tools)
-(import ../jagent/json :as json)
+(import ../ontrop/util :as u)
+(import ../ontrop/harness :as h)
+(import ../ontrop/session :as session)
+(import ../ontrop/context :as context)
+(import ../ontrop/llm :as llm)
+(import ../ontrop/tools :as tools)
+(import ../ontrop/json :as json)
 
 (defn- ui-call [ctx name & args]
   (when-let [ui (ctx :ui)]

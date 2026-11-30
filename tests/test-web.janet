@@ -1,6 +1,6 @@
 (import ./harness :as t)
-(import ../src/jagent/util :as u)
-(import ../src/jagent/json :as json)
+(import ../src/ontrop/util :as u)
+(import ../src/ontrop/json :as json)
 
 # End-to-end test of the built-in web console: spawn the real CLI in --web
 # mode, speak HTTP/SSE to it, and assert on the JSON API.
@@ -8,16 +8,16 @@
 (def ROOT (os/cwd))
 (def CAND (string ROOT "/examples/candidates/wordcount.janet"))
 (def port (+ 7900 (math/floor (* 60 (math/random)))))
-(def tmp (string "/tmp/jagent-web-test-" (os/time) "-" port))
+(def tmp (string "/tmp/ontrop-web-test-" (os/time) "-" port))
 (def ws (string tmp "/ws"))
 (u/ensure-dir ws)
 (u/write-file (string ws "/sample.txt") "alpha\nbeta\ngamma\n")
 
 (def cfg (string tmp "/config.janet"))
 (def env (merge (os/environ)
-                {"JAGENT_LINEAGE_DIR" (string tmp "/lineage")
-                 "JAGENT_SESSION_DIR" (string tmp "/sessions")
-                 "JAGENT_SNAPSHOT_DIR" (string tmp "/snapshots")}))
+                {"ONTROP_LINEAGE_DIR" (string tmp "/lineage")
+                 "ONTROP_SESSION_DIR" (string tmp "/sessions")
+                 "ONTROP_SNAPSHOT_DIR" (string tmp "/snapshots")}))
 
 (def proc (os/spawn ["janet" "src/main.janet"
                      "--provider" "mock"
@@ -70,7 +70,7 @@
   (fn []
     (def page (http "GET" "/"))
     (t/eq 200 (page :status))
-    (t/ok (string/find "<title>jagent</title>" (page :body)))
+    (t/ok (string/find "<title>ontrop</title>" (page :body)))
     (t/ok (string/find "EventSource" (page :body)))
     (t/ok (string/find "api/prompt" (page :body)))
     (t/ok (string/find "DeepSeek Harness" (page :body)) "design attribution present")))

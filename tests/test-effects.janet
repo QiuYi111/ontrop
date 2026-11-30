@@ -1,6 +1,6 @@
 (import ./harness :as t)
-(import ../src/jagent/effects :as e)
-(import ../src/jagent/harness :as h)
+(import ../src/ontrop/effects :as e)
+(import ../src/ontrop/harness :as h)
 
 (t/test "emit/run-fiber round trip"
   (fn []

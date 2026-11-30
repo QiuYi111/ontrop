@@ -1,11 +1,11 @@
 # config.janet -- layered configuration: defaults < file < env < call options.
 #
-# The file is Janet data (~/.jagent/config.janet), so it is the same S-expression
+# The file is Janet data (~/.ontrop/config.janet), so it is the same S-expression
 # substrate as plugins, sessions and lineage records.
 
 (import ./util :as u)
 
-(def home-dir (string u/home "/.jagent"))
+(def home-dir (string u/home "/.ontrop"))
 
 (defn defaults []
   {:provider :openai
@@ -24,7 +24,7 @@
    :transport :curl})
 
 (defn config-path []
-  (or (dyn :jagent/config) (string home-dir "/config.janet")))
+  (or (dyn :ontrop/config) (string home-dir "/config.janet")))
 
 (defn load-file [&opt path]
   (def p (or path (config-path)))
@@ -49,10 +49,10 @@
 
 (defn from-env []
   (def cfg @{})
-  (when-let [p (env-get @["JAGENT_PROVIDER"])] (put cfg :provider (keyword p)))
-  (when-let [m (env-get @["JAGENT_MODEL"])] (put cfg :model m))
-  (when-let [b (env-get @["JAGENT_BASE_URL" "OPENAI_BASE_URL"])] (put cfg :base-url b))
-  (when-let [k (env-get @["JAGENT_API_KEY" "OPENAI_API_KEY"])] (put cfg :api-key k))
+  (when-let [p (env-get @["ONTROP_PROVIDER"])] (put cfg :provider (keyword p)))
+  (when-let [m (env-get @["ONTROP_MODEL"])] (put cfg :model m))
+  (when-let [b (env-get @["ONTROP_BASE_URL" "OPENAI_BASE_URL"])] (put cfg :base-url b))
+  (when-let [k (env-get @["ONTROP_API_KEY" "OPENAI_API_KEY"])] (put cfg :api-key k))
   (when-let [k (env-get @["ANTHROPIC_API_KEY"])]
     (put cfg :api-key k)
     (when (nil? (cfg :provider)) (put cfg :provider :anthropic))

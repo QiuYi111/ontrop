@@ -12,7 +12,7 @@
 (import ./config :as config)
 
 (defn- tmp-name [tag]
-  (string "/tmp/jagent-" tag "-" (os/time) "-"
+  (string "/tmp/ontrop-" tag "-" (os/time) "-"
           (math/floor (* 1000000 (math/random)))))
 
 (defn sse-parser
@@ -314,7 +314,7 @@
   (def oc-session
     (or (cfg :opencode-session)
         (when (string/find "opencode" (or (cfg :base-url) ""))
-          (string "jagent-" (or (u/get-in ctx [:session :id]) (u/uid))))))
+          (string "ontrop-" (or (u/get-in ctx [:session :id]) (u/uid))))))
   (when oc-session (put headers "x-opencode-session" oc-session))
   (def state @{:content (buffer/new 1024)
                :thinking (buffer/new 256)

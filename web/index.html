@@ -1,18 +1,18 @@
 <!doctype html>
 <!--
-  jagent console.
+  ontrop console.
 
   Visual language adapted from the DeepSeek Harness (DSH) web client: the
   dark neutral-bluish palette, hairline borders, 8/12/16/28px radii, the
   elevated composer card and the two-pane frame are modelled on DSH's design
-  tokens (dsh-client-ui-theme). jagent's implementation is independent; see
+  tokens (dsh-client-ui-theme). ontrop's implementation is independent; see
   NOTICE for attribution.
 -->
 <html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>jagent</title>
+<title>ontrop</title>
 <style>
 :root {
   /* DSH token equivalents (dark) */
@@ -341,7 +341,7 @@ button { cursor: pointer; }
 <div class="app">
   <aside class="sidebar">
     <div class="side-top">
-      <div class="brand"><span class="mark">◈</span><span>jagent</span><span class="dot">·</span><span style="font-weight:400;color:var(--text-tertiary)">janet</span></div>
+      <div class="brand"><span class="mark">◈</span><span>ontrop</span><span class="dot">·</span><span style="font-weight:400;color:var(--text-tertiary)">janet</span></div>
       <button class="icon-btn" id="new-chat" title="新建会话">＋</button>
     </div>
     <button class="new-chat" id="new-chat-2"><span class="plus">＋</span> 新建会话</button>
@@ -369,7 +369,7 @@ button { cursor: pointer; }
     <div class="scroll" id="scroll"><div class="messages" id="messages"></div></div>
     <div class="composer-seat">
       <div class="composer">
-        <textarea id="input" rows="1" placeholder="给 jagent 一个任务…  Enter 发送，Shift+Enter 换行"></textarea>
+        <textarea id="input" rows="1" placeholder="给 ontrop 一个任务…  Enter 发送，Shift+Enter 换行"></textarea>
         <div class="composer-bar">
           <div class="composer-left">
             <button class="chip" id="steer" title="在当前 turn 的 effect 边界注入">引导</button>
@@ -476,10 +476,10 @@ function renderMessages() {
   if (!state.messages.length) {
     box.innerHTML =
       '<div class="empty"><div class="glyph">◈</div>' +
-      "<h2>开始和 jagent 对话</h2>" +
+      "<h2>开始和 ontrop 对话</h2>" +
       "<p>它是 Janet 写的、可自进化的编码 agent。工具调用、会话分叉和快照都在右侧。</p>" +
       '<div class="suggest">' +
-      ["读一下 src/jagent/loop.janet 并解释它为什么这么短", "用 eval 工具统计 src 下每个文件的行数", "为我写一个给 harness 加工具的最小插件"]
+      ["读一下 src/ontrop/loop.janet 并解释它为什么这么短", "用 eval 工具统计 src 下每个文件的行数", "为我写一个给 harness 加工具的最小插件"]
         .map((t) => '<button data-suggest="' + esc(t) + '">' + esc(t) + "</button>").join("") +
       "</div></div>";
     box.querySelectorAll("[data-suggest]").forEach((b) => {
@@ -498,7 +498,7 @@ function renderMessages() {
 }
 
 function roleName(role) {
-  return { user: "你", assistant: "jagent", tool: "工具", system: "系统" }[role] || role;
+  return { user: "你", assistant: "ontrop", tool: "工具", system: "系统" }[role] || role;
 }
 
 function resultByCallId() {
@@ -566,7 +566,7 @@ function appendLive(text) {
   if (!state.liveEl) {
     const wrap = document.createElement("div");
     wrap.className = "msg assistant";
-    wrap.innerHTML = '<div class="role-line"><span class="who">jagent</span></div><div class="body"></div>';
+    wrap.innerHTML = '<div class="role-line"><span class="who">ontrop</span></div><div class="body"></div>';
     $("#messages").appendChild(wrap);
     state.liveEl = wrap.querySelector(".body");
     state.liveText = "";
@@ -701,7 +701,7 @@ function renderSnapshots() {
   bar.appendChild(arm);
   box.appendChild(bar);
   if (!state.snapshots.length) {
-    box.insertAdjacentHTML("beforeend", '<div class="empty-side">~/.jagent/snapshots 里还没有快照</div>');
+    box.insertAdjacentHTML("beforeend", '<div class="empty-side">~/.ontrop/snapshots 里还没有快照</div>');
     return;
   }
   state.snapshots.forEach((s) => {
@@ -744,7 +744,7 @@ function renderConfig(c) {
     "<input id='cf-key' type='password' placeholder='" + (c.hasKey ? "••••••••" : "粘贴 key") + "'>" +
     "<label>context budget（tokens）</label><input id='cf-budget' value='" + esc(c.contextBudget || 96000) + "'>" +
     "<button class='save' id='cf-save'>保存配置</button>" +
-    "<div class='small' style='margin-top:10px;color:var(--text-caption)'>写入 ~/.jagent/config.janet（0600），立即生效</div>" +
+    "<div class='small' style='margin-top:10px;color:var(--text-caption)'>写入 ~/.ontrop/config.janet（0600），立即生效</div>" +
     "</div>";
   $("#cf-save").onclick = async () => {
     try {
@@ -900,7 +900,7 @@ function handle(e) {
 
 /* ---------------- wiring ---------------- */
 // Cmd/Ctrl+K focuses + selects the input; Esc inside it clears and blurs.
-// (This snippet was written by jagent itself during a dogfooding turn.)
+// (This snippet was written by ontrop itself during a dogfooding turn.)
 (function () {
   const input = document.getElementById("input");
   if (!input) return;

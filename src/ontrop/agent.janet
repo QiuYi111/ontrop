@@ -11,9 +11,10 @@
 (import ./snapshot :as snapshot)
 (import ../plugins/core :as core)
 (import ../plugins/evolution :as evolution)
+(import ../plugins/commands :as commands)
 
 (defn default-session-file [cfg]
-  (def dir (or (cfg :session-dir) (string u/home "/.jagent/sessions")))
+  (def dir (or (cfg :session-dir) (string u/home "/.ontrop/sessions")))
   (u/ensure-dir dir)
   (string dir "/" (u/uid "s_") ".janetl"))
 
@@ -42,13 +43,17 @@
   (h/mount ctx core/plugin)
   (unless (opts :evolution)
     (h/mount ctx evolution/plugin))
+  (unless (opts :commands)
+    (h/mount ctx commands/plugin))
   (each p (or (opts :plugins) @[])
     (h/mount ctx p))
   (when (opts :mock-script)
     (put (ctx :config) :mock-script (opts :mock-script)))
   (when (opts :deny-tools)
     (put (ctx :config) :deny-tools (opts :deny-tools)))
-  @{:ctx ctx :session sess :config cfg :fiber nil :last nil})
+  (def a @{:ctx ctx :session sess :config cfg :fiber nil :last nil})
+  (put (ctx :state) :agent a)
+  a)
 
 (defn- make-loop-fiber
   "Create the turn fiber in its own scope. Keeping the closure small matters:

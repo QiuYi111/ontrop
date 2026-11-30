@@ -10,11 +10,11 @@
 
 (import ./util :as u)
 
-(def default-dir (string u/home "/.jagent/sessions"))
+(def default-dir (string u/home "/.ontrop/sessions"))
 
 (defn session-dir []
-  (or (dyn :jagent/session-dir)
-      (os/getenv "JAGENT_SESSION_DIR")
+  (or (dyn :ontrop/session-dir)
+      (os/getenv "ONTROP_SESSION_DIR")
       default-dir))
 
 (defn make-session [&opt opts]

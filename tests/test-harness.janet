@@ -1,6 +1,6 @@
 (import ./harness :as t)
-(import ../src/jagent/harness :as h)
-(import ../src/jagent/util :as u)
+(import ../src/ontrop/harness :as h)
+(import ../src/ontrop/util :as u)
 
 (t/test "make-harness has empty registries"
   (fn []

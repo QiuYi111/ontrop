@@ -1,24 +1,25 @@
 # main.janet -- CLI: repl / print / json-rpc modes, session tools, sandbox exec.
 
-(import ./jagent/util :as u)
-(import ./jagent/json :as json)
-(import ./jagent/config :as config)
-(import ./jagent/session :as session)
-(import ./jagent/ui :as ui)
-(import ./jagent/agent :as agent)
-(import ./jagent/sandbox :as sandbox)
-(import ./jagent/harness :as h)
-(import ./jagent/snapshot :as snapshot)
-(import ./jagent/evolve :as evolve)
-(import ./jagent/web :as web)
+(import ./ontrop/util :as u)
+(import ./ontrop/json :as json)
+(import ./ontrop/config :as config)
+(import ./ontrop/session :as session)
+(import ./ontrop/ui :as ui)
+(import ./ontrop/agent :as agent)
+(import ./ontrop/sandbox :as sandbox)
+(import ./ontrop/harness :as h)
+(import ./ontrop/snapshot :as snapshot)
+(import ./ontrop/evolve :as evolve)
+(import ./ontrop/web :as web)
+(import ./ontrop/repl :as repl)
 
-(def VERSION "0.1.0")
+(def VERSION "0.2.0")
 
 (def usage-text
   (string/join
-   @[(string "jagent " VERSION " -- a Janet-native self-evolving agent")
+   @[(string "ontrop " VERSION " -- a Janet-native self-evolving agent")
      ""
-     "usage: jagent [options] [prompt]"
+     "usage: ontrop [options] [prompt]"
      ""
      "modes"
      "  -p, --print <prompt>   one-shot, stream to stdout"
@@ -33,7 +34,7 @@
      "      --script <file>    mock provider response script (Janet array)"
      ""
      "agent"
-     "      --config <file>    default ~/.jagent/config.janet"
+     "      --config <file>    default ~/.ontrop/config.janet"
      "      --session <file>   resume a session log"
      "      --cwd <dir>"
      "      --max-steps <n>"
@@ -41,19 +42,19 @@
      "      --verbose"
      ""
      "subcommands"
-     "  jagent sessions                 list saved sessions"
-     "  jagent tree <session-file>      print a session tree"
-     "  jagent snapshots                list execution-state snapshots"
-     "  jagent sandbox-exec <file>      evaluate a file in the sandbox"
-     "  jagent lineage [dir]            list evolution lineage"
-     "  jagent evolve <plugin-file>     admit + commit a candidate plugin"
-     "  jagent rollback <hash|name>     hot-swap back to an earlier lineage entry"
-     "  jagent version"]
+     "  ontrop sessions                 list saved sessions"
+     "  ontrop tree <session-file>      print a session tree"
+     "  ontrop snapshots                list execution-state snapshots"
+     "  ontrop sandbox-exec <file>      evaluate a file in the sandbox"
+     "  ontrop lineage [dir]            list evolution lineage"
+     "  ontrop evolve <plugin-file>     admit + commit a candidate plugin"
+     "  ontrop rollback <hash|name>     hot-swap back to an earlier lineage entry"
+     "  ontrop version"]
    "\n"))
 
 (defn fail [msg &opt code]
   (ui/make {:mode :print :color false})
-  (file/write stderr (string "jagent: " msg "\n"))
+  (file/write stderr (string "ontrop: " msg "\n"))
   (file/flush stderr)
   (os/exit (or code 2)))
 
@@ -65,7 +66,7 @@
     (defn next-arg [] (++ i) (def v (get argv i)) (unless v (fail (string a " needs a value"))) v)
     (cond
       (or (= a "-h") (= a "--help")) (do (print usage-text) (os/exit 0))
-      (or (= a "-v") (= a "--version")) (do (print (string "jagent " VERSION)) (os/exit 0))
+      (or (= a "-v") (= a "--version")) (do (print (string "ontrop " VERSION)) (os/exit 0))
       (or (= a "-p") (= a "--print"))
       (do (put o :mode :print) (put o :prompt (next-arg)))
       (or (= a "-r") (= a "--repl")) (put o :mode :repl)
@@ -181,156 +182,16 @@
              (if (and (= route :repl) (get state :agent-running))
                (array/push (get state :steer) pending)
                (ev/give ch pending)))
-           (ev/give ch :jagent/eof)))
+           (ev/give ch :ontrop/eof)))
   proc)
 
-(defn repl-help []
-  (print
-   (string/join
-    @["commands:"
-      "  /help                 this text"
-      "  /quit                 exit"
-      "  /tree                 session tree (branches marked *)"
-      "  /fork <id> [label]    branch after event id"
-      "  /rewind <id>          continue after event id (append-only)"
-      "  /snapshot [tag]       marshal the suspended turn to ~/.jagent/snapshots"
-      "  /restore <file>       resume a snapshot (fresh branch)"
-      "  /lineage              evolution lineage"
-      "  /evolve <file>        admit + hot-swap a candidate plugin"
-      "  /rollback <hash>      hot-swap back"
-      "  /plugins              mounted plugins"
-      "  /tools                available tools"
-      "  /session              current session info"
-      "  /new                  start a new session"
-      "  /steer <text>         queue a steering message for the running turn"
-      "Anything else is sent to the agent. Type while it works to steer it."]
-    "\n")))
-
-(defn repl [o]
-  (def a (make-cli-agent o :repl))
-  (def ctx (a :ctx))
-  (def ui-t (ctx :ui))
-  (def state (ctx :state))
-  (put state :agent-running false)
-  (def ch (ev/chan 64))
-  (def input-proc (input-pump state ch))
-  ((ui-t :banner) (string "jagent " VERSION "  ·  " ((a :config) :provider)
-                          " / " ((a :config) :model)))
-  ((ui-t :info) (string "session " (or ((a :session) :file) "?")
-                        "   cwd " (os/cwd)))
-  ((ui-t :info) "type /help for commands; type while the agent runs to steer it")
-  (var running true)
-  (while running
-    (file/write stdout "\n> ")
-    (file/flush stdout)
-    (def line (ev/take ch))
-    (if (or (nil? line) (= :jagent/eof line))
-      (set running false)
-      (do
-        (def text (string/trim line))
-        (cond
-          (empty? text) nil
-
-          (= text "/quit") (set running false)
-
-          (= text "/help") (repl-help)
-
-          (= text "/tree") (print (agent/tree a))
-
-          (= text "/session")
-          (do
-            (def s (a :session))
-            (print (string "id: " (s :id) "\nfile: " (s :file)
-                           "\nhead: " (s :head) "\nevents: " (length (s :events))))
-            (pp (session/usage-totals s)))
-
-          (= text "/tools") (print (string/join (h/tool-names ctx) "\n"))
-
-          (= text "/plugins")
-          (each p (h/plugin-list ctx)
-            (print (string "  " (p :name) " v" (p :version) " " (or (p :hash) ""))))
-
-          (= text "/new")
-          (do
-            (def fresh (session/make-session {}))
-            (put fresh :file (agent/default-session-file (a :config)))
-            (put ctx :session fresh)
-            (put a :session fresh)
-            (session/append! fresh :meta {:key :cwd :value (os/cwd)})
-            (session/save-session fresh)
-            (print (string "new session " (fresh :id) " at " (fresh :file))))
-
-          (= text "/lineage")
-          (each e (evolve/lineage-list)
-            (print (string "  " (e :hash) "  " (e :name) "  " (e :verdict)
-                           "  " (u/ago (or (e :created) (os/time))))))
-
-          (string/has-prefix? "/fork " text)
-          (do
-            (def rest (string/slice text 6))
-            (def parts (string/split " " rest))
-            (def id (scan-number (first parts)))
-            (unless id (print "usage: /fork <event-id> [label]"))
-            (when id
-              (print (string "forked after " id ": " (agent/fork a id (string/join (slice parts 1) " "))))
-              (print (agent/tree a))))
-
-          (string/has-prefix? "/rewind " text)
-          (do
-            (def id (scan-number (string/slice text 8)))
-            (if id
-              (do (agent/rewind a id) (print (agent/tree a)))
-              (print "usage: /rewind <event-id>")))
-
-          (string/has-prefix? "/snapshot" text)
-          (do
-            (def tag (string/trim (string/slice text 9)))
-            (def r (protect (agent/snapshot! a (if (empty? tag) nil tag))))
-            (if (r 0)
-              (print (string "snapshot: " ((r 1) :path) " ("
-                             ((r 1) :size) " bytes)"))
-              (print (string "cannot snapshot now: " (r 1)))))
-
-          (string/has-prefix? "/restore " text)
-          (do
-            (def path (string/trim (string/slice text 9)))
-            (def r (protect (agent/restore! a path {:branch true})))
-            (if (r 0)
-              (do
-                (print (string "restored " path))
-                (print (u/safe-str (r 1))))
-              (print (string "restore failed: " (r 1)))))
-
-          (string/has-prefix? "/evolve " text)
-          (do
-            (def path (string/trim (string/slice text 8)))
-            (def r (protect (evolve/evolve-file! ctx path)))
-            (print (if (r 0) (u/safe-str (r 1)) (string "evolve failed: " (r 1)))))
-
-          (string/has-prefix? "/rollback " text)
-          (do
-            (def id (string/trim (string/slice text 10)))
-            (def r (protect (evolve/rollback! ctx id)))
-            (print (if (r 0) (u/safe-str (r 1)) (string "rollback failed: " (r 1)))))
-
-          (string/has-prefix? "/steer " text)
-          (do (agent/steer a (string/slice text 7)) (print "queued steering message"))
-
-          (string/has-prefix? "/" text) (print (string "unknown command " text " (try /help)"))
-
-          (do
-            (put state :agent-running true)
-            (def r (protect (agent/run a text)))
-            (put state :agent-running false)
-            (when-let [ui-t (ctx :ui)] ((ui-t :end-stream)))
-            (if (r 0)
-              (let [res (r 1)]
-                (when (get res :stopped)
-                  (unless (= :end-turn (res :stopped))
-                    ((ui-t :info) (string "stopped: " (res :stopped))))))
-              ((ui-t :error) (string (r 1)))))))))
-  (protect (os/proc-kill input-proc true))
-  (print "bye"))
+(defn repl-mode [o]
+  (def script (if (o :script) (load-script (o :script))))
+  (def session-file (o :session))
+  (when-let [cwd ((o :overrides) :cwd)] (os/cd (u/expand-home cwd)))
+  (repl/run {:agent-opts {:overrides (o :overrides)
+                          :session-file session-file
+                          :mock-script script}}))
 
 (defn web-mode [o]
   (def script (if (o :script) (load-script (o :script))))
@@ -348,7 +209,7 @@
     (fail (string "cannot start web server: " (started 1)
                   " (is the port busy? try --port 0)")))
   (def srv (started 1))
-  (print (string "jagent web console  " (web/url srv)))
+  (print (string "ontrop web console  " (web/url srv)))
   (print (string "  model " (u/get-in (srv :ctx) [:config :model])
                  " · session " (((srv :agent) :session) :id)))
   (print "  localhost only; ctrl-c to stop")
@@ -377,7 +238,7 @@
   (var running true)
   (while running
     (def line (ev/take ch))
-    (if (or (nil? line) (= :jagent/eof line))
+    (if (or (nil? line) (= :ontrop/eof line))
       (set running false)
       (when (not (empty? (string/trim line)))
         (def req (protect (json/decode line)))
@@ -465,7 +326,7 @@
 
 (defn cmd-tree [args]
   (def path (first args))
-  (unless path (fail "usage: jagent tree <session-file>"))
+  (unless path (fail "usage: ontrop tree <session-file>"))
   (def sess (session/load-session path))
   (print (session/tree sess))
   (def usage (session/usage-totals sess))
@@ -476,7 +337,7 @@
 
 (defn cmd-sandbox [args]
   (def path (first args))
-  (unless path (fail "usage: jagent sandbox-exec <file.janet>"))
+  (unless path (fail "usage: ontrop sandbox-exec <file.janet>"))
   (def code (u/read-file path))
   (unless code (fail (string "no such file " path)))
   (def res (sandbox/eval-code code))
@@ -500,7 +361,7 @@
 
 (defn cmd-evolve [args]
   (def path (first args))
-  (unless path (fail "usage: jagent evolve <plugin-file>"))
+  (unless path (fail "usage: ontrop evolve <plugin-file>"))
   (def o (parse-args @["--no-color"]))
   (def a (make-cli-agent o :print))
   (def ctx (a :ctx))
@@ -511,7 +372,7 @@
 
 (defn cmd-rollback [args]
   (def id (first args))
-  (unless id (fail "usage: jagent rollback <hash|name>"))
+  (unless id (fail "usage: ontrop rollback <hash|name>"))
   (def o (parse-args @["--no-color"]))
   (def a (make-cli-agent o :print))
   (def r (protect (evolve/rollback! (a :ctx) id)))
@@ -537,7 +398,7 @@
       raw))
   (def o (parse-args argv))
   (when-let [cfg-path (o :config)]
-    (setdyn :jagent/config (u/expand-home cfg-path)))
+    (setdyn :ontrop/config (u/expand-home cfg-path)))
   (case (o :sub)
     "sessions" (cmd-sessions (o :sub-args))
     "tree" (cmd-tree (o :sub-args))
@@ -547,11 +408,11 @@
     "evolve" (cmd-evolve (o :sub-args))
     "rollback" (cmd-rollback (o :sub-args))
     "web" (web-mode (merge o {:mode :web}))
-    "version" (print (string "jagent " VERSION))
+    "version" (print (string "ontrop " VERSION))
     "help" (print usage-text)
     (case (o :mode)
       :print (if (o :prompt) (run-print o) (print usage-text))
       :json (json-mode o)
       :web (web-mode o)
-      :repl (if (o :prompt) (run-print o) (repl o))
+      :repl (if (o :prompt) (run-print o) (repl-mode o))
       (repl o))))

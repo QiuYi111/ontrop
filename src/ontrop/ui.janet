@@ -22,7 +22,7 @@
   (def json-mode? (or (= mode :json) (not (nil? emit-fn))))
   (def quiet? (= mode :print))
   (def color? (if (nil? (opts :color)) (not quiet?) (opts :color)))
-  (setdyn :jagent/color color?)
+  (setdyn :ontrop/color color?)
   (def st @{:streaming false :status-line "" :turns 0 :streamed @""})
   (defn p [style s]
     (if color? (u/paint style s) (string s)))

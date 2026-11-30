@@ -5,9 +5,9 @@
 # Shows: nothing is privileged; every capability is a reversible mount, and an
 # unmount leaves the harness with exactly the authority it had before.
 
-(import ../src/jagent/harness :as h)
-(import ../src/jagent/effects :as e)
-(import ../src/jagent/util :as u)
+(import ../src/ontrop/harness :as h)
+(import ../src/ontrop/effects :as e)
+(import ../src/ontrop/util :as u)
 
 (def ctx (h/make-harness))
 

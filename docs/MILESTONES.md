@@ -16,7 +16,7 @@ PDF 建议的 4 个里程碑已全部落地。每个里程碑都给出交付物�
 ```bash
 janet src/main.janet --provider mock --script examples/mock-tools.janet \
   --cwd /tmp/ws -p "summarize sample.txt"
-janet src/main.janet tree ~/.jagent/sessions/<id>.janetl
+janet src/main.janet tree ~/.ontrop/sessions/<id>.janetl
 janet tests/test-tools.janet && janet tests/test-session.janet && janet tests/test-llm.janet
 ```
 
@@ -36,7 +36,7 @@ janet tests/test-tools.janet && janet tests/test-session.janet && janet tests/te
 janet examples/effects-demo.janet
 janet tests/test-harness.janet && janet tests/test-effects.janet && janet tests/test-loop.janet
 printf '{"jsonrpc":"2.0","id":1,"method":"prompt","params":{"prompt":"go"}}\n...' \
-  | jagent --json --provider mock --script s.janet   # steer 生效
+  | ontrop --json --provider mock --script s.janet   # steer 生效
 ```
 
 ## M3 — Janet 原生沙箱与活体时间旅行（≈250 行 Janet）
@@ -68,18 +68,18 @@ branch B tool said: deploy: RED (injected by time travel)
 **交付物**
 - `evolve.janet`：候选源码编译（受限 env）、7 个确定性场景回放、
   静态禁止符号检查、内核插件名保护、准入判定。
-- 谱系：`~/.jagent/lineage/<hash>/{plugin,evidence,meta}.janet` + `index.janet`，
+- 谱系：`~/.ontrop/lineage/<hash>/{plugin,evidence,meta}.janet` + `index.janet`，
   同 `:name` 自动记录 parent hash。
 - 热切换：`remount`；回滚：按 hash/名字重新编译并切换。
 - Agent 自带工具：`evolve` / `lineage` / `rollback`（Creator Mode）。
-- CLI：`jagent evolve <file>`、`jagent lineage`、`jagent rollback <hash>`。
+- CLI：`ontrop evolve <file>`、`ontrop lineage`、`ontrop rollback <hash>`。
 
 **验收**
 ```bash
 janet examples/self-evolve.janet
-jagent evolve examples/candidates/wordcount.janet
-jagent lineage
-jagent rollback <hash>
+ontrop evolve examples/candidates/wordcount.janet
+ontrop lineage
+ontrop rollback <hash>
 janet tests/test-evolve.janet
 ```
 
@@ -89,32 +89,53 @@ janet tests/test-evolve.janet
 ## M5 — 内置 Web 控制台（附加）
 
 **交付物**
-- `src/jagent/web.janet`：`net/ev` HTTP 服务、SSE 广播、REST 命令、
+- `src/ontrop/web.janet`：`net/ev` HTTP 服务、SSE 广播、REST 命令、
   配置热更新、快照武装/恢复、进化/回滚接口。
 - `web/index.html`：零依赖单文件控制台（对话流、工具卡片、会话树、
   lineage、快照时间旅行、config 面板、Steer/Stop）。
 - `tools/embed.janet`：构建期把 HTML 内嵌为 `web_assets.janet`。
-- `--web` / `--port` / `--host` 与 `jagent web` 子命令。
+- `--web` / `--port` / `--host` 与 `ontrop web` 子命令。
 - 与 DSH 相同的 OpenCode 网关支持：`x-opencode-session` 自动头、
   `thinking_delta` 收集、非 SSE 错误体识别。
 
-自举：`Cmd/Ctrl+K` 聚焦 / `Esc` 清空的片段由 jagent 本身在 OpenCode 网关上生成后合入。
+自举：`Cmd/Ctrl+K` 聚焦 / `Esc` 清空的片段由 ontrop 本身在 OpenCode 网关上生成后合入。
 
 **验收**
 ```bash
 make build
-./build/jagent --web --port 7788 &
+./build/ontrop --web --port 7788 &
 curl -s localhost:7788/api/state | head -c 200
 janet tests/test-web.janet        # 8 tests：HTML、state、SSE、prompt、fork、
                                   # snapshot+restore、config、evolve、shutdown
 ```
 
+## M6 — ontrop 现代化 REPL（附加）
+
+**交付物**
+- `theme.janet`：4 级明度色板、TrueColor、NO_COLOR/TERM=dumb/管道降级、流式 Markdown、
+  信息提示符与 spinner。
+- `term.janet` + `line.janet`：`stty raw` + `cat` 字节泵、完整键解码、UTF-8 宽字符
+  光标、历史、ghost 补全、输入行下方瞬态 slash 菜单（提交即擦除）。
+- `repl.janet`：输出写在提示符上方、提示符重绘；工具单行折叠/耗时/`/expand`；
+  运行中 Steer；`/snap` 武装快照。
+- `commands.janet` + `plugins/commands.janet`：可逆命令注册表，4 组 23 条命令，
+  与工具同一套 LIFO 卸载；补全从注册表派生。
+- 前缀路由：`/` 命令、`,` Live Listener、`!` shell、`@` 文件补全。
+- 发布构建：`tools/build.sh` 用无 docstring 的静态 Janet 重链，~860 KB。
+
+**验收**
+```bash
+make test                     # 18 suites / 147 tests
+make build && ./build/ontrop  # TTY：菜单/Tab/历史/Steer；管道：纯文本
+printf ', (+ 1 2)\n/tree\n/quit\n' | ./build/ontrop --no-color --provider mock
+```
+
 ## 总体验收
 
 ```bash
-make test        # 13 suites / 118 tests，全绿
-make build       # build/jagent, ~950KB
-./build/jagent --version
+make test        # 18 suites / 147 tests，全绿
+make build       # build/ontrop, ~860KB
+./build/ontrop --version
 ```
 
 ## 未做 / 后续

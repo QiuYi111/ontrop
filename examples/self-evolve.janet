@@ -8,14 +8,14 @@
 # all-green candidate is written to the lineage and hot-swapped into the live
 # harness. A deliberately broken candidate is rejected with evidence.
 
-(import ../src/jagent/agent :as agent)
-(import ../src/jagent/evolve :as evolve)
-(import ../src/jagent/harness :as h)
-(import ../src/jagent/ui :as ui)
-(import ../src/jagent/util :as u)
+(import ../src/ontrop/agent :as agent)
+(import ../src/ontrop/evolve :as evolve)
+(import ../src/ontrop/harness :as h)
+(import ../src/ontrop/ui :as ui)
+(import ../src/ontrop/util :as u)
 
-(setdyn :jagent/lineage-dir (string "/tmp/jagent-demo-lineage-" (os/time)))
-(setdyn :jagent/session-dir "/tmp/jagent-demo-sessions")
+(setdyn :ontrop/lineage-dir (string "/tmp/ontrop-demo-lineage-" (os/time)))
+(setdyn :ontrop/session-dir "/tmp/ontrop-demo-sessions")
 
 (def a (agent/make-agent
         {:overrides @{:provider :mock :model "mock"}

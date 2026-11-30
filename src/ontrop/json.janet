@@ -1,6 +1,6 @@
 # json.janet -- a dependency-free JSON encoder/decoder.
 #
-# Why hand-rolled? The whole point of jagent is a zero-dependency, single
+# Why hand-rolled? The whole point of ontrop is a zero-dependency, single
 # binary agent. JSON is the only wire format the LLM APIs agree on, so it
 # lives in ~200 lines of Janet instead of dragging in spork.
 #

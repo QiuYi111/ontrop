@@ -1,5 +1,5 @@
 (import ./harness :as t)
-(import ../src/jagent/sandbox :as s)
+(import ../src/ontrop/sandbox :as s)
 
 (t/test "evaluates and prints values"
   (fn []

@@ -24,6 +24,7 @@
            :handlers @{}         # effect tag -> array of (fn [payload next ctx])
            :tools @{}            # name(string) -> {:name :description :parameters :fn}
            :services @{}         # name -> value provided by plugins
+           :commands @{}         # name -> command record (reversible, like tools)
            :config @{}           # user config
            :state @{}            # mutable runtime flags (cancel, steer, stats)
            :meta @{:created (os/time)}})
@@ -41,10 +42,11 @@
   (eachp [tag hs] (parent :handlers)
     (put (h :handlers) tag (array ;hs)))
   (put h :tools (table/clone (parent :tools)))
+  (put h :commands (table/clone (parent :commands)))
   h)
 
 (defn- collector []
-  (dyn :jagent/collector))
+  (dyn :ontrop/collector))
 
 (defn- on-cleanup! [f]
   (when-let [c (collector)] (array/push c f))
@@ -128,6 +130,43 @@
   (sort-by |($ :name) out))
 
 # ---------------------------------------------------------------------------
+# commands
+
+(defn register-command!
+  "Register a slash command. Like a tool, it is an effect-scoped resource:
+  unmounting the plugin that added it removes the command (and aliases)."
+  [ctx cmd]
+  (def name (cmd :name))
+  (unless name (error "command has no :name"))
+  (unless (cmd :run) (error (string "command " name " has no :run")))
+  (def names @[name])
+  (each a (or (cmd :aliases) @[]) (array/push names a))
+  (each n names
+    (when (get (ctx :commands) n)
+      (error (string "command " n " is already registered")))
+    (put (ctx :commands) n (merge cmd {:name name :alias-of name})))
+  (on-cleanup! (fn []
+                 (each n names
+                   (when (= name ((get (ctx :commands) n) :alias-of))
+                     (put (ctx :commands) n nil)))))
+  cmd)
+
+(defn command [ctx name]
+  (get (ctx :commands) name))
+
+(defn command-names [ctx]
+  (sort (keys (ctx :commands))))
+
+(defn commands [ctx]
+  (def seen @{})
+  (def out @[])
+  (eachp [n c] (ctx :commands)
+    (unless (get seen (c :name))
+      (put seen (c :name) true)
+      (array/push out c)))
+  (sort-by |($ :name) out))
+
+# ---------------------------------------------------------------------------
 # services
 
 (defn provide [ctx name value]
@@ -174,7 +213,7 @@
             :cleanups cs})
   (put (ctx :plugins) name rec)
   (array/push (ctx :order) name)
-  (def r (protect (with-dyns [:jagent/collector cs] ((p :setup) ctx))))
+  (def r (protect (with-dyns [:ontrop/collector cs] ((p :setup) ctx))))
   (if (r 0)
     rec
     (do

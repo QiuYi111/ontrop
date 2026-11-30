@@ -178,7 +178,7 @@
           (each name (sort (os/dir path))
             (unless (or (= "." name) (= ".." name)
                         (= ".git" name) (= "node_modules" name)
-                        (= "target" name) (= ".jagent" name))
+                        (= "target" name) (= ".ontrop" name))
               (walk-files (string path "/" name) (inc depth) acc)))
           acc)))))
 

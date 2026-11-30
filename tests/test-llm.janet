@@ -1,8 +1,8 @@
 (import ./harness :as t)
-(import ../src/jagent/llm :as llm)
-(import ../src/jagent/json :as json)
-(import ../src/jagent/harness :as h)
-(import ../src/jagent/config :as config)
+(import ../src/ontrop/llm :as llm)
+(import ../src/ontrop/json :as json)
+(import ../src/ontrop/harness :as h)
+(import ../src/ontrop/config :as config)
 
 (defn- ctx [script]
   (def cx (h/make-harness))

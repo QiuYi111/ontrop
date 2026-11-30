@@ -1,16 +1,16 @@
-# jagent — 用 Janet 构建的极简自进化 Agent
+# ontrop — 用 Janet 构建的极简自进化 Agent
 
 > 一个 ~3800 行 Janet、单个 932KB 二进制的 coding agent。
-> Pi 式的基础内核（4 工具 + 会话树 + 四种运行模式），加上 DSH 式的
+> Pi 式的基础内核（4 工具 + 会话树 + 流式 REPL），加上 DSH 式的
 > "没有特权内核" 插件架构与证据驱动自进化 —— 但全部用 Lisp 原语实现，
 > 不引入 Cordis、不嵌入 QuickJS、不需要构建工具链。
 
 ```
-$ ./build/jagent --provider mock --script examples/mock-hello.janet -p "hi"
-Hello! I am jagent, running fully offline.
+$ ./build/ontrop --provider mock --script examples/mock-hello.janet -p "hi"
+Hello! I am ontrop, running fully offline.
 
-$ ./build/jagent --web
-jagent web console  http://127.0.0.1:7788/
+$ ./build/ontrop --web
+ontrop web console  http://127.0.0.1:7788/
 ```
 
 ---
@@ -20,7 +20,7 @@ jagent web console  http://127.0.0.1:7788/
 PDF 里的核心论点：Node/TS 下需要 Cordis 来模拟的可逆副作用、需要 QuickJS 来跑
 codemode、需要构建系统来热更新插件；在 Janet 里这些坍缩成语言原语：
 
-| 目标能力 | Pi / DSH 的做法 | jagent 的 Janet 映射 | 代码位置 |
+| 目标能力 | Pi / DSH 的做法 | ontrop 的 Janet 映射 | 代码位置 |
 |---|---|---|---|
 | 极简工具 + codemode | 4 个工具；QuickJS 沙箱 | `eval` 工具 + `make-env` 能力域 | `sandbox.janet` |
 | 零特权内核 | Cordis 插件容器 | 上下文就是一张表，插件只改表 | `harness.janet` |
@@ -60,21 +60,21 @@ janet src/main.janet --provider mock --script examples/mock-tools.janet \
 ### Web 控制台（`--web`）
 
 ```bash
-./build/jagent --web                 # http://127.0.0.1:7788
-./build/jagent --web --port 0        # 随机端口
-./build/jagent web                   # 子命令形式
+./build/ontrop --web                 # http://127.0.0.1:7788
+./build/ontrop --web --port 0        # 随机端口
+./build/ontrop web                   # 子命令形式
 ```
 
-单文件、零依赖、编译进二进制的本地控制台（`web/index.html` + `src/jagent/web.janet`）。
+单文件、零依赖、编译进二进制的本地控制台（`web/index.html` + `src/ontrop/web.janet`）。
 视觉与布局照着 **DeepSeek Harness** 的 Web 客户端重做：同一套深色 neutral-bluish
 色阶、hairline 边框、8/12/16/28px 圆角、抬起的 composer 卡片和左右双栏框架；
-实现是 jagent 自己的，未复制 DSH 源码，归属声明见 [NOTICE](NOTICE)。
+实现是 ontrop 自己的，未复制 DSH 源码，归属声明见 [NOTICE](NOTICE)。
 
-![jagent web console](docs/web-console.png)
+![ontrop web console](docs/web-console.png)
 
 空状态：
 
-![jagent web console empty](docs/web-console-empty.png)
+![ontrop web console empty](docs/web-console-empty.png)
 
 
 - **对话流**：SSE 增量文本、工具调用可折叠卡片（参数/输出/错误红标）、思考状态。
@@ -85,7 +85,7 @@ janet src/main.janet --provider mock --script examples/mock-tools.janet \
   快照列表可 **restore** 并可选注入一个伪造的工具结果 → 同一瞬间的执行分叉。
 - **自进化**：lineage 列表 + rollback；`/api/evolve` 可提交候选插件并展示证据。
 - **配置**：看到 provider / model / base url / key 是否存在；保存会写
-  `~/.jagent/config.janet`（0600）并**热更新**运行中的 ctx，无需重启。
+  `~/.ontrop/config.janet`（0600）并**热更新**运行中的 ctx，无需重启。
 
 HTTP 接口（全部 localhost，无需鉴权，见下）：
 
@@ -102,7 +102,7 @@ HTTP 接口（全部 localhost，无需鉴权，见下）：
 | POST | `/api/evolve` `/api/rollback` | 准入候选 / 热回滚 |
 | GET/POST | `/api/config` | 读取 / 保存模型配置 |
 
-> 自举证据：控制台的 Cmd/Ctrl+K / Esc 快捷键片段就是 jagent 自己在 OpenCode 网关上
+> 自举证据：控制台的 Cmd/Ctrl+K / Esc 快捷键片段就是 ontrop 自己在 OpenCode 网关上
 > 生成并合入的（`session s_1796047582`），验证了"模型 → 工具 → 自身源码"的闭环。
 
 安全：只 bind `127.0.0.1`，无鉴权；任何本机进程都能调用，所以不要用 `--host 0.0.0.0`
@@ -110,21 +110,21 @@ HTTP 接口（全部 localhost，无需鉴权，见下）：
 
 ### 接真实模型
 
-jagent 与 DSH 使用同一套 OpenCode 网关（Anthropic 协议）：
+ontrop 与 DSH 使用同一套 OpenCode 网关（Anthropic 协议）：
 
 ```janet
 @{:provider :anthropic
   :model "deepseek-v4.1-flash"
   :base-url "https://opencode.ai/inference/go/anthropic"
-  :api-key "…"}                       # ~/.jagent/config.janet, mode 600
+  :api-key "…"}                       # ~/.ontrop/config.janet, mode 600
 ```
 
-网关要求 `x-opencode-session` 头；jagent 在 base-url 含 `opencode` 时自动按会话 id
-生成（`jagent-<session>`），无需手写。也可以用任意 OpenAI 兼容端点：
+网关要求 `x-opencode-session` 头；ontrop 在 base-url 含 `opencode` 时自动按会话 id
+生成（`ontrop-<session>`），无需手写。也可以用任意 OpenAI 兼容端点：
 
 ```bash
 export OPENAI_API_KEY=sk-...          # 或 ANTHROPIC_API_KEY / DEEPSEEK_API_KEY
-janet src/main.janet -p "把 src/jagent/loop.janet 里的注释翻译成英文"
+janet src/main.janet -p "把 src/ontrop/loop.janet 里的注释翻译成英文"
 
 # 任意 OpenAI 兼容端点（Ollama / vLLM / OpenRouter / DeepSeek）
 janet src/main.janet --provider openai \
@@ -134,7 +134,7 @@ janet src/main.janet --provider openai \
 janet src/main.janet --provider anthropic --model claude-sonnet-4-5 -p "hi"
 ```
 
-配置文件 `~/.jagent/config.janet`（S-表达式，不是 YAML/JSON）：
+配置文件 `~/.ontrop/config.janet`（S-表达式，不是 YAML/JSON）：
 
 ```janet
 @{:provider :openai
@@ -148,45 +148,78 @@ janet src/main.janet --provider anthropic --model claude-sonnet-4-5 -p "hi"
 ### 编译单二进制
 
 ```bash
-make build               # 先内嵌 web/index.html，再 jpm build
-# -> build/jagent  (~980 KB, 无运行时依赖)
-./build/jagent --version
-make test                # 118 个测试，13 个套件
+make build
+# 首次会下载 Janet 1.43.1 源码，编一个去掉 docstring/source-map 的静态 libjanet
+# -> build/ontrop  (~860 KB, 无运行时依赖)
+./build/ontrop --version
+make test                # 18 个套件 / 147 个测试
 ```
+
+`jpm build` 仍然可用（开发用，链接系统 Janet，约 1.04 MB）；`make build` 走
+`tools/build.sh`，用 `-Os` + `JANET_NO_DOCSTRINGS` + `JANET_NO_SOURCEMAPS` 的
+静态库重链同一个 image，这是单二进制稳定压在 1 MB 以内的关键。
 
 ---
 
-## 四种运行模式
+## 五种运行模式
 
-### 1. REPL（默认，带运行中 Steer）
+### 1. REPL：现代流式终端（不是全屏 TUI）
 
-```
-> 读一下 harness.janet 并总结它的 LIFO 清理
-  thinking   ...
-→ read @{:path "src/jagent/harness.janet"}
-  lines 1-40 of 233
-  ...
-这个文件实现了……
-> /tree
-  1 meta cwd=/...
-  2 user: 读一下 harness.janet ...
-  3 assistant -> read *
-  4 tool read ok *
-  5 assistant: 这个文件实现了…… *
+```text
+ontrop [deepseek-v4.1-flash · 815/96k] ❯ 把 harness.janet 的 unmount 改成异常安全
+  ✓ read src/ontrop/harness.janet (18ms)
+    lines 40-95 of 233
+  ✓ edit src/ontrop/harness.janet +4 -2 (9ms)
+  · 4.2s · 2 steps
 ```
 
-Agent 工作时继续输入并回车 = **Steer**：输入行会被路由到 `:state :steer`，
-loop 在下一个 effect 边界把它作为 user 消息注入，不杀线程、不丢上下文。
-实现见 `main.janet` 的 `input-pump`（用 `/bin/cat` 继承 stdin 做异步行泵，
-因为 Janet 的 `ev/read` 不接受 `stdin`）。
+它保留终端原生滚屏、选中复制、`tmux` 搜索和管道，同时把**对话、slash 命令、
+Lisp 实时求值**放在同一个输入面里：
 
-内置命令：`/help /quit /tree /fork <id> /rewind <id> /snapshot /restore <file>
-/lineage /evolve <file> /rollback <hash> /plugins /tools /session /new /steer <text>`。
+- **信息提示符**：`ontrop [model · tokens/budget] ❯`；接近 75% 预算时 token 变琥珀色。
+- **流式 Markdown**：标题、列表（`•`）、行内代码、代码块左侧统一灰轨 `│`；
+  只渲染完整行，token 不会把屏幕刷成半句话。
+- **工具单行折叠**：运行中用同一个提示符显示 Braille spinner；结束后定格为
+  `✓ read path (12ms)`、`✓ edit path +4 -2`；长输出折叠成前两行 + `… +N lines (/expand)`。
+- **瞬态补全菜单**：输入 `/` 或 `@` 时在输入行下方展开最多 5 条候选，
+  方向键选择、Tab 补全、Enter 提交即擦除，scrollback 不留任何菜单残影；
+  未补全部分以暗灰 ghost 显示。
+- **完整行编辑**：UTF-8/中文宽字符光标、`⌘/Ctrl+K` 聚焦、`Esc` 清空、
+  Ctrl-A/E/U/K/W、↑/↓ 历史（持久化到 `~/.ontrop/history`）。
+- **运行中 Steer**：turn 跑着时照常打字回车，输入变成 steer 消息，在下一个
+  effect 边界注入（`/tree` 里能看到它是第 6 条 user 事件，而不是被杀掉重开）。
+
+#### 前缀路由
+
+| 首字符 | 去向 | 例子 |
+|---|---|---|
+| 普通文本 | LLM；运行中则 steer | `把 loop.janet 的注释翻译成中文` |
+| `/` | 插件注册的 slash 命令 | `/ctx` `/snap before-edit` `/lineage` |
+| `,` | **不经过模型**，直接在活体 harness 求值 | `, (h/describe ctx)` `, (length (h/tool-names ctx))` |
+| `!` | 本地 shell（输出留在终端） | `!git status --short` |
+| `@` | 文件路径补全（可插入 prompt） | `重构 @src/ontrop/lin<Tab>` |
+
+#### 命令矩阵（全部是可逆注册项，`/plugins` 卸载即消失）
+
+| 组 | 命令 |
+|---|---|
+| 执行态时间旅行 | `/snap` `/rewind <id>` `/tree` `/fork [id]` |
+| 自进化 / 零特权内核 | `/plugins` `/reload` `/evolve <file>` `/lineage` `/rollback <hash>` |
+| 上下文 / 会话 | `/ctx` `/compact` `/model [name]` `/expand [n]` `/session` `/new` |
+| 工作区 / agent | `/tools` `/steer <text>` `/cancel` `/diff` `/copy` `/undo` `/help` `/quit` |
+
+实现上没有一个巨大的 `case`：`commands.janet` 定义命令表，`plugins/commands.janet`
+在挂载时通过 `h/register-command!` 注册；卸载插件时 LIFO 清理会同时移除命令和补全。
+自进化新增的插件因此可以"长"出自己的 slash 命令，回滚时自动消失。
+
+输入层不引入 readline/ncurses/C 扩展：`term.janet` 用 `stty raw -echo` 进原始模式，
+让 `/bin/cat` 继承 stdin 把逐字节输入送进 `ev` 循环；`line.janet` 负责编辑、历史、
+补全与重绘。非 TTY（管道/CI）自动退回纯文本，不打印提示符。
 
 ### 2. Print（脚本/CI）
 
 ```bash
-jagent --provider mock --script s.janet -p "do it"   # 文本流到 stdout，工具轨迹到 stderr
+ontrop --provider mock --script s.janet -p "do it"   # 文本流到 stdout，工具轨迹到 stderr
 ```
 
 ### 3. JSON-RPC（编辑器和 GUI 用）
@@ -195,7 +228,7 @@ jagent --provider mock --script s.janet -p "do it"   # 文本流到 stdout，工
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"ping"}' \
   '{"jsonrpc":"2.0","id":2,"method":"prompt","params":{"prompt":"hi"}}' \
-  '{"jsonrpc":"2.0","id":3,"method":"shutdown"}' | jagent --json
+  '{"jsonrpc":"2.0","id":3,"method":"shutdown"}' | ontrop --json
 ```
 
 方法：`ping` `prompt` `steer` `cancel` `tree` `history` `fork` `rewind`
@@ -210,8 +243,8 @@ printf '%s\n' \
 ### 5. SDK
 
 ```janet
-(import jagent/agent :as agent)
-(import jagent/ui :as ui)
+(import ./src/ontrop/agent :as agent)
+(import ./src/ontrop/ui :as ui)
 
 (def a (agent/make-agent {:overrides @{:provider :mock}
                           :ui (ui/make {:mode :print})
@@ -228,7 +261,7 @@ printf '%s\n' \
 
 ```
 src/main.janet            CLI：参数、REPL/print/json、子命令、输入泵
-src/jagent/
+src/ontrop/
   harness.janet           微 Cordis：ctx 表、mount/unmount、LIFO、拦截器、工具、服务
   effects.janet           emit/run-fiber：把挂起 Fiber 的 yield 变成 effect 调度
   loop.janet              48 行 agent loop —— 只认识 effect tag
@@ -240,7 +273,13 @@ src/jagent/
   snapshot.janet          marshal/unmarshal 活体执行态，恢复/分叉
   evolve.janet            场景回放、准入、lineage、提交、回滚、进化工具
   agent.janet             SDK：组装 harness、run/steer/cancel/fork/snapshot
-  ui.janet                REPL/print/JSON 三种前端（同一事件流）
+  ui.janet                print/JSON 前端（同一事件流）
+  repl.janet              现代流式 REPL：提示符、流式 Markdown、工具折叠、前缀路由
+  theme.janet             降噪色板 + 流式 Markdown 渲染器 + 信息提示符
+  term.janet              原始模式、键解码、UTF-8 宽度与异步字节泵
+  line.janet              行编辑、历史、ghost 补全、瞬态 slash 菜单
+  live.janet              `,expr` 活体求值环境
+  commands.janet          slash 命令表（可逆注册）
   web.janet               内嵌 HTTP + SSE 控制台（net/ev，无依赖）
   web_assets.janet        由 tools/embed.janet 生成的单文件 HTML
   config.janet            默认值 < 配置文件 < 环境变量 < CLI
@@ -249,7 +288,7 @@ web/index.html            控制台源码（对话、树、谱系、快照、配
 src/plugins/
   core.janet              唯一接触外部世界的插件：六个 effect + 六个工具
   evolution.janet         挂载自进化工具
-tests/                    13 个套件 / 118 个断言
+tests/                    18 个套件 / 147 个断言
 examples/                 三个离线演示 + mock 脚本 + 候选插件
 ```
 
@@ -348,7 +387,7 @@ propose host-escaping candidate       -> compile error: unknown symbol os/execut
                                            (snapshot/take ctx fiber [tag payload]
                                                           {:tag "before-read"})))})
 
-(def shot (snapshot/load "~/.jagent/snapshots/before-read.jimage"))
+(def shot (snapshot/load "~/.ontrop/snapshots/before-read.jimage"))
 (snapshot/resume shot {:value {:content "deploy: RED" :is-error false}
                        :branch true})
 ```
@@ -363,7 +402,7 @@ propose host-escaping candidate       -> compile error: unknown symbol os/execut
 ## 命令速查
 
 ```
-jagent [options] [prompt]
+ontrop [options] [prompt]
   -p, --print <prompt>     一次性
   -r, --repl               REPL（默认）
       --json               stdio JSON-RPC
@@ -372,13 +411,13 @@ jagent [options] [prompt]
       --session <file>     恢复会话
       --cwd <dir> --max-steps <n> --no-color --verbose
 
-jagent sessions                 列出会话
-jagent tree <file>              打印会话树
-jagent snapshots                列出执行态快照
-jagent sandbox-exec <file>      在沙箱里求值
-jagent lineage                  列出进化谱系
-jagent evolve <plugin-file>     准入 + 提交候选插件
-jagent rollback <hash|name>     热切换回历史版本
+ontrop sessions                 列出会话
+ontrop tree <file>              打印会话树
+ontrop snapshots                列出执行态快照
+ontrop sandbox-exec <file>      在沙箱里求值
+ontrop lineage                  列出进化谱系
+ontrop evolve <plugin-file>     准入 + 提交候选插件
+ontrop rollback <hash|name>     热切换回历史版本
 ```
 
 ---
@@ -398,7 +437,7 @@ jagent rollback <hash|name>     热切换回历史版本
 - **Web 无鉴权，只绑 localhost**。它是本机开发控制台，不是多租户服务；
   需要远程访问请自己套 SSH 隧道或反代。
 - **沙箱隔离的是能力，不是 CPU**。`eval` 可以耗 CPU（恶意代码），但它无法
-  访问 OS；硬超时请用 `bash` 工具或把 jagent 当子进程跑。文档与测试都写清了这条边界。
+  访问 OS；硬超时请用 `bash` 工具或把 ontrop 当子进程跑。文档与测试都写清了这条边界。
 - **进化评估用 mock 模型 + 固定场景**。离线、毫秒级、确定性；真实模型的
   非确定性留到"录用后"的在线指标，避免准入变成随机抽奖。
 - **内容哈希是双 32-bit 多项式**（16 hex），用于谱系寻址，不声称抗碰撞。
@@ -416,7 +455,7 @@ jagent rollback <hash|name>     热切换回历史版本
 | 原生 codemode | ✅（能力域，无外部沙箱） |
 | 执行态快照/恢复/分叉 | ✅（marshal 挂起 Fiber） |
 | 证据驱动自进化 + 谱系 | ✅（场景回放 + 准入 + 回滚） |
-| 单二进制 | ✅ ~980KB |
+| 单二进制 | ✅ ~860KB |
 | 内置 Web 控制台（DSH 风格，SSE + 时间旅行可视化） | ✅ `--web` |
 
 ## 开发
@@ -424,7 +463,7 @@ jagent rollback <hash|name>     热切换回历史版本
 ```bash
 make test                            # 12 个套件
 janet tests/test-sandbox.janet       # 单跑一个套件
-janet tools/check-parens.janet src/jagent/*.janet   # 括号平衡检查
+janet tools/check-parens.janet src/ontrop/*.janet   # 括号平衡检查
 janet tools/embed.janet                              # 改完 web/index.html 后重新内嵌
 jpm build                            # 单二进制
 ```

@@ -1,12 +1,12 @@
 (import ./harness :as t)
-(import ../src/jagent/agent :as agent)
-(import ../src/jagent/snapshot :as snap)
-(import ../src/jagent/ui :as ui)
-(import ../src/jagent/session :as session)
-(import ../src/jagent/util :as u)
+(import ../src/ontrop/agent :as agent)
+(import ../src/ontrop/snapshot :as snap)
+(import ../src/ontrop/ui :as ui)
+(import ../src/ontrop/session :as session)
+(import ../src/ontrop/util :as u)
 
-(setdyn :jagent/snapshot-dir "/tmp/jagent-test-snapshots")
-(setdyn :jagent/session-dir "/tmp/jagent-test-sessions")
+(setdyn :ontrop/snapshot-dir "/tmp/ontrop-test-snapshots")
+(setdyn :ontrop/session-dir "/tmp/ontrop-test-sessions")
 
 (defn- new-agent [script]
   (agent/make-agent {:overrides @{:provider :mock :model "mock" :max-steps 8}

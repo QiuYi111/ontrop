@@ -1,7 +1,7 @@
 # web.janet -- the built-in single-file web console.
 #
-#   jagent --web            # http://127.0.0.1:7788
-#   jagent --web --port 0   # pick a free port
+#   ontrop --web            # http://127.0.0.1:7788
+#   ontrop --web --port 0   # pick a free port
 #
 # Zero dependencies: Janet's `net` + `ev` serve the HTML embedded at build time
 # (tools/embed.janet), stream agent events over SSE, and accept commands over
@@ -131,7 +131,7 @@
 
 (defn- snapshot-hook [srv]
   (fn [ctx tag payload fiber]
-    (when (dyn :jagent/web-debug) (eprint "hook " tag " armed=" (srv :arm-snapshot)))
+    (when (dyn :ontrop/web-debug) (eprint "hook " tag " armed=" (srv :arm-snapshot)))
     (when (and (= tag :tool/exec) (srv :arm-snapshot))
       (put srv :arm-snapshot false)
       (def r (protect (snap/take ctx fiber [tag payload]
@@ -141,7 +141,7 @@
                         :path ((r 1) :path)
                         :size ((r 1) :size)})
         (do
-          (when (dyn :jagent/web-debug) (eprint "snapshot failed: " (r 1)))
+          (when (dyn :ontrop/web-debug) (eprint "snapshot failed: " (r 1)))
           (broadcast srv {:type "error" :message (string (r 1))}))))))
 
 (defn- start-turn [srv text]
@@ -174,7 +174,7 @@
     (when (not (empty? k)) (put new :api-key k)))
   (when-let [c (params :contextBudget)]
     (when (number? c) (put new :context-budget c)))
-  (u/ensure-dir (string u/home "/.jagent"))
+  (u/ensure-dir (string u/home "/.ontrop"))
   (u/write-file (config/config-path) (string (string/format "%j" new) "\n"))
   (protect (os/execute ["/bin/chmod" "600" (config/config-path)] :p))
   # live update: no restart needed
@@ -368,7 +368,7 @@
           (def rr (protect (route srv r)))
           (when (not (rr 0))
             (protect (respond-error conn 500 (string "server error: " (rr 1))))
-            (when (dyn :jagent/web-debug)
+            (when (dyn :ontrop/web-debug)
               (eprint "web error: " (rr 1))
               (each fr (debug/stacktrace (fiber/new (fn [] nil)) 0) (eprint fr))))
           (protect (net/close conn)))))))
@@ -384,7 +384,7 @@
   "Start the web console. opts: :port (default 7788), :host, :agent-opts."
   [&opt opts]
   (def opts (or opts @{}))
-  (when (os/getenv "JAGENT_WEB_DEBUG") (setdyn :jagent/web-debug true))
+  (when (os/getenv "ONTROP_WEB_DEBUG") (setdyn :ontrop/web-debug true))
   (def srv @{:clients @[] :busy false :arm-snapshot false
              :port nil :host "127.0.0.1" :started (os/time)})
   (def ui-t (ui/make {:mode :json

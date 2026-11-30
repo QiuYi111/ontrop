@@ -1,6 +1,6 @@
 (import ./harness :as t)
-(import ../src/jagent/util :as u)
-(import ../src/jagent/session :as session)
+(import ../src/ontrop/util :as u)
+(import ../src/ontrop/session :as session)
 
 (def ROOT (os/cwd))
 
@@ -21,10 +21,10 @@
   (fn []
     (def v (run-cli @["--version"]))
     (t/eq 0 (v :code))
-    (t/ok (string/find "jagent 0.1.0" (v :out)))
+    (t/ok (string/find "ontrop 0.2.0" (v :out)))
     (def h (run-cli @["--help"]))
     (t/eq 0 (h :code))
-    (t/ok (string/find "usage: jagent" (h :out)))
+    (t/ok (string/find "usage: ontrop" (h :out)))
     (t/ok (string/find "subcommands" (h :out)))))
 
 (t/test "unknown flag exits 2"
@@ -44,7 +44,7 @@
 
 (t/test "print mode runs tools against a workspace"
   (fn []
-    (def ws (string "/tmp/jagent-cli-" (os/time)))
+    (def ws (string "/tmp/ontrop-cli-" (os/time)))
     (u/ensure-dir ws)
     (u/write-file (string ws "/sample.txt") "alpha\nbeta\ngamma\n")
     (def r (run-cli @["--provider" "mock" "--no-color" "--cwd" ws
@@ -71,17 +71,31 @@
 
 (t/test "repl accepts commands from stdin"
   (fn []
-    (def input "/help\n/tools\n/quit\n")
+    (def input "/help\n/tools\n, (+ 20 22)\n/quit\n")
     (def r (run-cli @["--provider" "mock" "--no-color"
                       "--script" "examples/mock-hello.janet"] input))
     (t/eq 0 (r :code))
-    (t/ok (string/find "commands:" (r :out)))
-    (t/ok (string/find "read" (r :out)))
-    (t/ok (string/find "bye" (r :out)))))
+    (t/ok (string/find "执行态时间旅行" (r :out)))
+    (t/ok (string/find "grep" (r :out)))
+    (t/ok (string/find "=> 42" (r :out)))))
+
+(t/test "repl renders tool calls and folded output"
+  (fn []
+    (def ws (string "/tmp/ontrop-cli-tools-" (os/time)))
+    (u/ensure-dir ws)
+    (u/write-file (string ws "/sample.txt") "alpha\nbeta\ngamma\n")
+    (def r (run-cli @["--provider" "mock" "--no-color" "--cwd" ws
+                      "--script" "examples/mock-tools.janet"]
+                    "summarize\n/quit\n"))
+    (t/eq 0 (r :code))
+    (t/ok (string/find "✓ read sample.txt" (r :out)))
+    (t/ok (string/find "✓ bash" (r :out)))
+    (t/ok (string/find "sample.txt has 3 lines" (r :out)))
+    (t/ok (string/find "steps" (r :out)))))
 
 (t/test "sandbox-exec evaluates a file"
   (fn []
-    (def path (string "/tmp/jagent-cli-sandbox-" (os/time) ".janet"))
+    (def path (string "/tmp/ontrop-cli-sandbox-" (os/time) ".janet"))
     (u/write-file path "(+ 20 22)")
     (def r (run-cli @["sandbox-exec" path]))
     (t/eq 0 (r :code))
@@ -90,7 +104,7 @@
 
 (t/test "tree subcommand renders a session"
   (fn []
-    (def path (string "/tmp/jagent-cli-tree-" (os/time) ".janetl"))
+    (def path (string "/tmp/ontrop-cli-tree-" (os/time) ".janetl"))
     (def sess (session/make-session {:file path}))
     (session/append! sess :user {:content "hello tree"})
     (session/append! sess :assistant {:content "hi"})

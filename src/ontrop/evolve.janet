@@ -19,9 +19,9 @@
 (import ../plugins/core :as core)
 
 (defn lineage-dir []
-  (or (dyn :jagent/lineage-dir)
-      (os/getenv "JAGENT_LINEAGE_DIR")
-      (string u/home "/.jagent/lineage")))
+  (or (dyn :ontrop/lineage-dir)
+      (os/getenv "ONTROP_LINEAGE_DIR")
+      (string u/home "/.ontrop/lineage")))
 
 (defn- index-path [&opt dir]
   (string (or dir (lineage-dir)) "/index.janet"))
@@ -140,12 +140,12 @@
 (defn scenario-scripts [ws]
   (def base-url (string "file://" ws))
   [{:name "read-tool"
-    :files {"a.txt" "hello from jagent\nsecond line\n"}
+    :files {"a.txt" "hello from ontrop\nsecond line\n"}
     :prompt "read a.txt and tell me the first line"
     :script @[{:content ""
                :tool-calls @[{:id "c1" :name "read" :arguments @{:path "a.txt"}}]}
-              {:content "The first line is: hello from jagent"}]
-    :expect {:final-contains "hello from jagent" :tools @["read"] :tool-ok true}}
+              {:content "The first line is: hello from ontrop"}]
+    :expect {:final-contains "hello from ontrop" :tools @["read"] :tool-ok true}}
 
    {:name "write-edit-tool"
     :files {}
@@ -202,7 +202,7 @@
     :script @[(fn [opts]
                 (def msgs (opts :messages))
                 (def sys (if (empty? msgs) "" (or ((msgs 0) :content) "")))
-                {:content (if (and (string/find "jagent" sys)
+                {:content (if (and (string/find "ontrop" sys)
                                    (string/find "Tools" sys)
                                    (string/find "read" sys))
                             "context-ok"
@@ -211,7 +211,7 @@
     :expect {:final-contains "context-ok"}}])
 
 (defn- new-workspace [name]
-  (def ws (string "/tmp/jagent-eval-" (string/replace-all "/" "-" (string name))
+  (def ws (string "/tmp/ontrop-eval-" (string/replace-all "/" "-" (string name))
                   "-" (math/floor (* 1000000 (math/random)))))
   (u/ensure-dir ws)
   ws)

@@ -1,5 +1,5 @@
 # plugins/evolution.janet -- mounts the self-evolution engine's tools.
-(import ../jagent/evolve :as evolve)
+(import ../ontrop/evolve :as evolve)
 
 (def plugin
   {:name :evolution
