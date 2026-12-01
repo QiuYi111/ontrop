@@ -147,6 +147,8 @@ Shell commands are not a side channel: `!git diff` records its (truncated) outpu
 as a user event in the shared session, so the next model turn already knows what
 you just ran. Under `,expr` the tools are ordinary functions:
 `, (read {:path "src/main.janet" :limit 20})`, `(grep {...})`, `(bash {...})`.
+Those results are also appended to the shared session, so the agent sees the
+same inspection you just did.
 
 ### Programmatic context (RLM) and harness diff
 

@@ -18,21 +18,42 @@
   (def s (string sym))
   (some |(string/has-prefix? $ s) prefixes))
 
+(defn- note-tool! [ctx name args result]
+  (def content
+    (cond
+      (table? result) (string (or (result :content) ""))
+      (struct? result) (string (or (result :content) (string/format "%j" result)))
+      (nil? result) ""
+      (string result)))
+  (def clipped (u/truncate (string/replace-all "\n" " " content) 2000))
+  (when (not (empty? clipped))
+    (session/append! (ctx :session) :user
+                     {:content (string "[tool] " name " "
+                                       (u/one-line (string/format "%j" (or args @{})) 120)
+                                       "\n" clipped)
+                      :tool true})))
+
 (defn- tool-bindings [ctx]
   (def out @[])
   (each name (h/tool-names ctx)
     (when (not= "eval" name)
       (def t (h/tool ctx name))
       (when t
-        (array/push out [(symbol name)
-                         (fn [args]
-                           (def a (if (or (table? args) (struct? args)) args @{}))
-                           ((t :fn) a ctx))]))))
-  (array/push out ['tool
-                   (fn [name &opt args]
-                     (def t (h/tool ctx (string name)))
-                     (unless t (error (string "no such tool: " name)))
-                     ((t :fn) (or args @{}) ctx))])
+        (array/push out
+                    [(symbol name)
+                     (fn [args]
+                       (def a (if (or (table? args) (struct? args)) args @{}))
+                       (def r ((t :fn) a ctx))
+                       (note-tool! ctx name a r)
+                       r)]))))
+  (array/push out
+              ['tool
+               (fn [name &opt args]
+                 (def t (h/tool ctx (string name)))
+                 (unless t (error (string "no such tool: " name)))
+                 (def r ((t :fn) (or args @{}) ctx))
+                 (note-tool! ctx (string name) args r)
+                 r)])
   out)
 
 (defn env-for [ctx]
