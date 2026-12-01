@@ -1,0 +1,114 @@
+#!/bin/sh
+# ontrop installer (macOS)
+#
+#   curl -fsSL https://raw.githubusercontent.com/QiuYi111/ontrop/main/install.sh | sh
+#
+# Options (pass after `sh -s --`):
+#   --prefix DIR        install into DIR/bin (default: ~/.local/bin)
+#   --version TAG       install a specific release tag (default: latest)
+#   --no-modify-path    never edit shell rc files
+#
+# Environment equivalents: ONTROP_PREFIX, ONTROP_VERSION, ONTROP_MODIFY_PATH=0
+set -eu
+
+REPO="QiuYi111/ontrop"
+BIN="ontrop"
+PREFIX="${ONTROP_PREFIX:-$HOME/.local}"
+VERSION="${ONTROP_VERSION:-}"
+MODIFY_PATH="${ONTROP_MODIFY_PATH:-1}"
+TMP=""
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'ontrop installer: %s\n' "$*" >&2; exit 1; }
+cleanup() { [ -n "$TMP" ] && rm -rf "$TMP"; }
+trap cleanup EXIT HUP INT TERM
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --prefix) [ $# -ge 2 ] || die "--prefix needs a directory"; PREFIX=$2; shift 2 ;;
+    --version) [ $# -ge 2 ] || die "--version needs a tag"; VERSION=$2; shift 2 ;;
+    --no-modify-path) MODIFY_PATH=0; shift ;;
+    -h|--help)
+      say "usage: install.sh [--prefix DIR] [--version TAG] [--no-modify-path]"
+      exit 0 ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
+
+[ "$(uname -s)" = "Darwin" ] || die "prebuilt binaries are macOS-only; build from source: https://github.com/$REPO"
+
+case "$(uname -m)" in
+  arm64|aarch64) ARCH=arm64 ;;
+  x86_64|amd64) ARCH=x86_64 ;;
+  *) die "unsupported architecture: $(uname -m)" ;;
+esac
+
+if [ -z "$VERSION" ]; then
+  VERSION=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null | sed 's#.*/tag/##')
+  [ -n "$VERSION" ] && [ "$VERSION" != "latest" ] || die "could not resolve the latest release"
+fi
+VER=${VERSION#v}
+ASSET="ontrop-$VER-macos-$ARCH.tar.gz"
+BASE="https://github.com/$REPO/releases/download/$VERSION"
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/ontrop-install.XXXXXX") || die "cannot create a temp directory"
+say "downloading ontrop $VER ($ARCH)..."
+curl -fsSL "$BASE/$ASSET" -o "$TMP/$ASSET" || die "download failed: $BASE/$ASSET"
+curl -fsSL "$BASE/SHA256SUMS" -o "$TMP/SHA256SUMS" || die "could not download SHA256SUMS"
+
+( cd "$TMP" && grep " $ASSET\$" SHA256SUMS | shasum -a 256 -c - >/dev/null ) \
+  || die "checksum verification failed"
+
+tar -xzf "$TMP/$ASSET" -C "$TMP"
+SRC="$TMP/ontrop-$VER-macos-$ARCH/$BIN"
+[ -f "$SRC" ] || die "archive did not contain $BIN"
+
+mkdir -p "$PREFIX/bin"
+install -m 755 "$SRC" "$PREFIX/bin/$BIN"
+xattr -d com.apple.quarantine "$PREFIX/bin/$BIN" 2>/dev/null || true
+
+BINPATH="$PREFIX/bin/$BIN"
+say ""
+say "installed: $BINPATH"
+"$BINPATH" --version
+
+case ":$PATH:" in
+  *":$PREFIX/bin:"*) ON_PATH=1 ;;
+  *) ON_PATH=0 ;;
+esac
+
+if [ "$ON_PATH" = 1 ]; then
+  say ""
+  say "run: $BIN"
+  exit 0
+fi
+
+LINE="export PATH=\"$PREFIX/bin:\$PATH\""
+UPDATED=""
+CHANGED=0
+if [ "$MODIFY_PATH" = 1 ]; then
+  for RC in "$HOME/.zshrc" "$HOME/.bash_profile" "$HOME/.bashrc" "$HOME/.profile"; do
+    [ -f "$RC" ] || continue
+    if ! grep -qF "$PREFIX/bin" "$RC"; then
+      printf '\n# ontrop\n%s\n' "$LINE" >> "$RC"
+      CHANGED=1
+    fi
+    UPDATED="$UPDATED $RC"
+  done
+fi
+
+say ""
+say "add this to your shell, or open a new terminal:"
+say "  $LINE"
+if [ "$MODIFY_PATH" = 1 ] && [ -n "${UPDATED:-}" ]; then
+  say ""
+  if [ "$CHANGED" = 1 ]; then
+    say "PATH updated in:$UPDATED"
+  else
+    say "PATH already configured in:$UPDATED"
+  fi
+  say "then run: source ~/.zshrc  (or open a new tab) && ontrop"
+else
+  say ""
+  say "then run: ontrop"
+fi

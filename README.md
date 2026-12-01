@@ -71,7 +71,19 @@ context-trim  7/7 scenarios passed   verdict=admitted   (intercepts :llm/complet
 
 ## Quick Start
 
-Build the single binary (no prebuilt artifact is checked in):
+### Install (macOS)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/QiuYi111/ontrop/main/install.sh | sh
+ontrop
+```
+
+The installer picks the right architecture, verifies the release `SHA256SUMS`,
+installs into `~/.local/bin`, and adds it to your shell `PATH` if needed.
+
+### Build from source
+
+No prebuilt artifact is checked in:
 
 ```bash
 # requires janet + jpm (brew install janet) and a C compiler;
