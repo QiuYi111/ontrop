@@ -10,7 +10,6 @@
   :name "ontrop"
   :entry "src/main.janet"
   :cflags @["-Os"]
-  :lflags @["-Wl,-dead_strip"]
   :install true)
 
 (task "assets" "Embed web/index.html into src/ontrop/web_assets.janet"
