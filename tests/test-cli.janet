@@ -21,11 +21,31 @@
   (fn []
     (def v (run-cli @["--version"]))
     (t/eq 0 (v :code))
-    (t/ok (string/find "ontrop 0.2.0" (v :out)))
+    (t/ok (string/find "ontrop 0.2.1" (v :out)))
     (def h (run-cli @["--help"]))
     (t/eq 0 (h :code))
     (t/ok (string/find "usage: ontrop" (h :out)))
     (t/ok (string/find "subcommands" (h :out)))))
+
+(t/test "config reports path and key state"
+  (fn []
+    (def p (string "/tmp/ontrop-config-" (os/time) ".janet"))
+    (def r (run-cli @["--config" p "config"]))
+    (t/eq 0 (r :code))
+    (t/ok (string/find "config:" (r :out)))
+    (t/ok (string/find "provider: openai" (r :out)))
+    (t/ok (string/find "api-key:  not set" (r :out)))))
+
+(t/test "setup writes a 0600 config from stdin"
+  (fn []
+    (def p (string "/tmp/ontrop-setup-" (os/time) ".janet"))
+    (def r (run-cli @["--config" p "setup"] "5\n\n"))
+    (t/eq 0 (r :code))
+    (t/ok (string/find "saved" (r :out)))
+    (def cfg (string (u/read-file p)))
+    (t/ok (string/find ":model \"qwen2.5-coder\"" cfg))
+    (t/eq "rw-------" (os/stat p :permissions))
+    (os/execute ["/bin/rm" "-f" p] :p)))
 
 (t/test "unknown flag exits 2"
   (fn []

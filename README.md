@@ -1,6 +1,6 @@
 # ontrop
 
-**An ~860 KB self-evolving coding agent written in Janet Lisp — possibly the smallest self-contained one around.**
+**An ~880 KB self-evolving coding agent written in Janet Lisp — possibly the smallest self-contained one around.**
 
 > *Ordinary agents use tools to finish tasks. `ontrop` treats itself as rollbackable data.*
 
@@ -26,7 +26,7 @@ In **Janet** (a modern, embeddable Lisp), all of that engineering scaffolding co
 
 | | Claude Code / OpenCode | Pi | DSH (Cordis) | **ontrop** |
 | :--- | :--- | :--- | :--- | :--- |
-| **Footprint** | ~200 MB+ runtime | ~150 MB (Node/Bun) | Node/TS + build chain | **~860 KB single binary** (~5.6k LOC)¹ |
+| **Footprint** | ~200 MB+ runtime | ~150 MB (Node/Bun) | Node/TS + build chain | **~880 KB single binary** (~5.6k LOC)¹ |
 | **Interface** | Full-screen TUI | Full-screen TUI | Web / CLI | **Live Streaming REPL** (zero terminal hijack) |
 | **Codemode Sandbox** | External / container | Embedded QuickJS | External | **Native `make-env` capability domain** |
 | **Plugin Kernel** | Built-in / hooks | Extensions | Cordis IoC container | **Plain prototype table + LIFO undo stack** |
@@ -81,6 +81,52 @@ ontrop
 The installer picks the right architecture, verifies the release `SHA256SUMS`,
 installs into `~/.local/bin`, and adds it to your shell `PATH` if needed.
 
+### Connect a model
+
+The first interactive `ontrop` run asks once and writes
+`~/.ontrop/config.janet` (mode 0600). You can also run it explicitly:
+
+```bash
+ontrop setup      # provider / model / base URL / API key wizard
+ontrop config     # show the resolved endpoint (the key itself is never printed)
+```
+
+Prefer environment variables? Any of these work:
+
+```bash
+export OPENAI_API_KEY=sk-...            # OpenAI
+export ANTHROPIC_API_KEY=...            # Anthropic
+export DEEPSEEK_API_KEY=...             # DeepSeek (OpenAI-compatible)
+export OPENROUTER_API_KEY=...           # OpenRouter
+
+# local / self-hosted OpenAI-compatible endpoint (Ollama, vLLM, LM Studio…)
+export OPENAI_BASE_URL=http://127.0.0.1:11434/v1
+export ONTROP_MODEL=qwen2.5-coder
+
+ontrop
+```
+
+| Provider | `:provider` | Env var | Default base URL |
+| --- | --- | --- | --- |
+| OpenAI | `:openai` | `OPENAI_API_KEY` | `https://api.openai.com/v1` |
+| Anthropic | `:anthropic` | `ANTHROPIC_API_KEY` | `https://api.anthropic.com` |
+| DeepSeek | `:openai` | `DEEPSEEK_API_KEY` | `https://api.deepseek.com/v1` |
+| OpenRouter | `:openai` | `OPENROUTER_API_KEY` | `https://openrouter.ai/api/v1` |
+| Ollama / local | `:openai` | *(none)* | `http://127.0.0.1:11434/v1` |
+
+Or write the file yourself:
+
+```janet
+@{:provider :openai
+  :model "gpt-4.1-mini"
+  :base-url "https://api.openai.com/v1"
+  :api-key "sk-..."
+  :context-budget 96000}
+```
+
+Precedence is **CLI flags > environment > `~/.ontrop/config.janet` > defaults**.
+No key is needed for `--provider mock` / `--provider echo` or the offline demos.
+
 ### Build from source
 
 No prebuilt artifact is checked in:
@@ -89,7 +135,7 @@ No prebuilt artifact is checked in:
 # requires janet + jpm (brew install janet) and a C compiler;
 # the first build downloads Janet 1.43.1 and compiles a lean static libjanet
 make build
-# -> build/ontrop   (~860 KB)
+# -> build/ontrop   (~880 KB)
 
 ./build/ontrop --version
 ```
@@ -126,7 +172,7 @@ Run modes: **Streaming REPL** (default) · **Print / Unix pipe (`-p`)** · **JSO
 - **Admission is replay, not online learning.** Candidates are gated by fixed scenarios with a mock model. That proves "no deterministic regression", not "better with a real model".
 - **The web console is localhost-only and unauthenticated.** Don't expose it with `--host 0.0.0.0`.
 
-¹ The ~860 KB figure excludes the OS-provided TLS stack: Janet has no TLS module, so HTTPS is delegated to a system `curl` child process. Comparisons with binaries that statically bundle TLS should say so.
+¹ The ~880 KB figure excludes the OS-provided TLS stack: Janet has no TLS module, so HTTPS is delegated to a system `curl` child process. Comparisons with binaries that statically bundle TLS should say so.
 
 ## Name
 

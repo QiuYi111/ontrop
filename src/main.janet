@@ -15,7 +15,7 @@
 (import ./ontrop/setup :as setup)
 (import ./ontrop/term :as term)
 
-(def VERSION "0.2.0")
+(def VERSION "0.2.1")
 
 (def usage-text
   (string/join
@@ -52,6 +52,9 @@
      "  ontrop lineage [dir]            list evolution lineage"
      "  ontrop evolve <plugin-file>     admit + commit a candidate plugin"
      "  ontrop rollback <hash|name>     hot-swap back to an earlier lineage entry"
+     "  ontrop setup                    configure provider/model/api key"
+     "  ontrop config                   show resolved model configuration"
+     "  ontrop web [--port n]           local web console"
      "  ontrop version"]
    "\n"))
 
