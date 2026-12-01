@@ -25,6 +25,49 @@
     (t/eq @[] (h/tool-names ctx))
     (t/eq 0 (length (ctx :plugins)))))
 
+(t/test "overlapping registrations restore the previous value"
+  (fn []
+    (def ctx (h/make-harness))
+    (def a {:name :a :setup (fn [c]
+                              (h/add-tool c {:name "x" :fn (fn [args c] 1)})
+                              (h/provide c :svc :a)
+                              (h/register-command! c {:name "cmd" :run (fn [c a] "a")})
+                              nil)})
+    (def b {:name :b :setup (fn [c]
+                              (h/add-tool c {:name "x" :fn (fn [args c] 2)})
+                              (h/provide c :svc :b)
+                              (h/register-command! c {:name "cmd" :run (fn [c a] "b")})
+                              nil)})
+    (h/mount ctx a)
+    (h/mount ctx b)
+    (t/eq 2 (((h/tool ctx "x") :fn) @{} ctx))
+    (t/eq :b (h/service ctx :svc))
+    (t/eq "b" (((h/command ctx "cmd") :run) ctx @[]))
+    (h/unmount ctx :b)
+    (t/eq 1 (((h/tool ctx "x") :fn) @{} ctx))
+    (t/eq :a (h/service ctx :svc))
+    (t/eq "a" (((h/command ctx "cmd") :run) ctx @[]))
+    (h/unmount ctx :a)
+    (t/eq nil (h/tool ctx "x"))
+    (t/eq nil (h/service ctx :svc))
+    (t/eq nil (h/command ctx "cmd"))))
+
+(t/test "failed remount restores the old plugin"
+  (fn []
+    (def ctx (h/make-harness))
+    (def good {:name :p :setup (fn [c]
+                                 (h/add-tool c {:name "x" :fn (fn [a c] 1)})
+                                 nil)})
+    (h/mount ctx good)
+    (t/raises
+     (fn []
+       (h/remount ctx {:name :p :setup (fn [c]
+                                         (h/add-tool c {:name "x" :fn (fn [a c] 2)})
+                                         (error "new setup failed"))}))
+     "new setup failed")
+    (t/eq 1 (((h/tool ctx "x") :fn) @{} ctx))
+    (t/eq @[:p] (ctx :order))))
+
 (t/test "interceptors wrap newest-outermost"
   (fn []
     (def ctx (h/make-harness))

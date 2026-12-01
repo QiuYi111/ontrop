@@ -43,7 +43,9 @@
 (def r1 (evolve/evolve-file! ctx "examples/candidates/wordcount.janet"))
 (show-evidence (r1 :evidence))
 (def h1 (u/get-in r1 [:entry :hash]))
-(print (string "  committed " h1 " to " (u/get-in r1 [:dir])))
+(if (r1 :entry)
+  (print (string "  committed " h1 " to " (u/get-in r1 [:dir])))
+  (print (string "  rejected: " (string/join (u/get-in r1 [:evidence :reasons]) "; "))))
 (print (string "  live tools now: " (string/join (h/tool-names ctx) ", ")))
 
 (print "\npropose v2: same plugin name, adds a shout tool (lineage parent = v1)")

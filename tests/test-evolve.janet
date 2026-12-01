@@ -60,6 +60,26 @@
                      :ui (ui/null-ui)
                      :mock-script @[{:content "ok"}]}))
 
+(t/test "candidate self-tests are part of admission"
+  (fn []
+    (def p (evolve/load-plugin-file "examples/candidates/wordcount.janet"))
+    (def ev (evolve/evaluate p))
+    (t/eq 8 (ev :total))
+    (t/eq true (ev :pass))))
+
+(t/test "evolve stages are replaceable effects"
+  (fn []
+    (fresh-lineage)
+    (def a (new-agent))
+    (def ctx (a :ctx))
+    (t/ok (h/handled? ctx :evolve/propose))
+    (t/ok (h/handled? ctx :evolve/evaluate))
+    (t/ok (h/handled? ctx :evolve/admit))
+    (t/ok (h/handled? ctx :evolve/select))
+    (h/intercept ctx :evolve/select (fn [payload next c] :reject))
+    (def r (evolve/evolve! ctx (evolve/eval-plugin-source GOOD)))
+    (t/ok (r :rejected))))
+
 (t/test "good candidate is admitted, committed and mounted"
   (fn []
     (fresh-lineage)

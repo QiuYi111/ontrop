@@ -15,4 +15,9 @@
             (def text (or (args :text) ""))
             (def words (filter |(not (empty? $)) (string/split " " text)))
             (string "words: " (length words) " chars: " (length text)))})
-    nil)}
+    nil)
+  :tests
+  @[{:name "counts words and chars"
+     :run (fn [ctx]
+            (def out (((tool ctx "wordcount") :fn) {:text "one two three"} ctx))
+            (= out "words: 3 chars: 13"))}]}

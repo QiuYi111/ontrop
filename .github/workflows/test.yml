@@ -1,0 +1,44 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Janet (macOS)
+        if: runner.os == 'macOS'
+        run: brew install janet
+
+      - name: Install Janet and jpm (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl
+          git clone --depth 1 --branch v1.43.1 https://github.com/janet-lang/janet.git /tmp/janet
+          make -C /tmp/janet -j"$(nproc)"
+          sudo make -C /tmp/janet install
+          sudo make -C /tmp/janet install-jpm-git
+
+      - name: Build single binary
+        run: make build
+
+      - name: Test suite
+        run: janet tests/run.janet
+
+      - name: Self-contained smoke test
+        run: |
+          cp build/ontrop /tmp/ontrop-ci
+          cd /tmp
+          ./ontrop-ci --version
+          printf 'hi\n/quit\n' | ./ontrop-ci --provider mock \
+            --script "$GITHUB_WORKSPACE/examples/mock-hello.janet" --no-color \
+            | grep -q "ontrop"

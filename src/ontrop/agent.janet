@@ -9,6 +9,7 @@
 (import ./effects :as effects)
 (import ./loop :as loop)
 (import ./snapshot :as snapshot)
+(import ./commands :as commands)
 (import ../plugins/core :as core)
 (import ../plugins/evolution :as evolution)
 (import ../plugins/commands :as commands)
@@ -124,6 +125,9 @@
   [agent path &opt opts]
   (def opts (or opts @{}))
   (def payload (snapshot/load path))
+  (def rctx (payload :ctx))
+  (when (empty? (or (rctx :commands) @{}))
+    (commands/register-builtins! rctx))
   (def ctx (payload :ctx))
   (put agent :ctx ctx)
   (put agent :session (ctx :session))

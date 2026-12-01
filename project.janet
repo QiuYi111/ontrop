@@ -3,7 +3,7 @@
 (declare-project
   :name "ontrop"
   :description "A minimal self-evolving agent in Janet: micro-Cordis effects, native codemode sandbox, execution-state time travel, evidence-first evolution."
-  :version "0.3.1"
+  :version "0.3.2"
   :license "MIT")
 
 (declare-executable

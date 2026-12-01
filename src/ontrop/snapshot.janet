@@ -54,6 +54,10 @@
   # they are cheap to rebuild on restore, so they stay out of the image.
   (def saved-commands (ctx :commands))
   (put ctx :commands @{})
+  (def saved-setups @{})
+  (eachp [name p] (ctx :plugins)
+    (put saved-setups name (p :setup))
+    (put p :setup nil))
   (def payload {:version format-version
                 :created (os/time)
                 :cwd (os/cwd)
@@ -64,6 +68,8 @@
   (def r (protect (marshal payload (first (registry)))))
   (put ctx :ui saved-ui)
   (put ctx :commands saved-commands)
+  (eachp [name p] (ctx :plugins)
+    (when-let [setup (get saved-setups name)] (put p :setup setup)))
   (unless (r 0)
     (error (string "snapshot failed: " (r 1))))
   (u/write-file path (string (r 1)))
@@ -99,9 +105,6 @@
   (def opts (or opts @{}))
   (def ctx (payload :ctx))
   (when-let [ui (opts :ui)] (put ctx :ui ui))
-  (when (empty? (or (ctx :commands) @{}))
-    (when-let [cp (some |(when (= :commands ($ :name)) $) (h/plugin-list ctx))]
-      (protect ((cp :setup) ctx))))
   (when (opts :branch)
     (session/branch! (ctx :session)))
   (def pending (payload :pending))

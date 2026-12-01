@@ -14,6 +14,10 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD_DIR="$ROOT/.build"
 SRC_DIR="${JANET_SRC:-$BUILD_DIR/janet-$VERSION}"
 LIB="$SRC_DIR/build/libjanet.a"
+case "$(uname -s)" in
+  Darwin) PLATFORM_FLAGS="-mmacosx-version-min=11.0" ;;
+  *) PLATFORM_FLAGS="" ;;
+esac
 
 cd "$ROOT"
 janet tools/embed.janet
@@ -29,15 +33,15 @@ if [ ! -f "$LIB" ]; then
   sed -i.bak 's|/\* #define JANET_NO_SOURCEMAPS \*/|#define JANET_NO_SOURCEMAPS|' "$SRC_DIR/src/conf/janetconf.h"
   JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
   echo "building lean libjanet..."
-  make -C "$SRC_DIR" -j"$JOBS" CFLAGS="-Os -mmacosx-version-min=11.0" >/dev/null
+  make -C "$SRC_DIR" -j"$JOBS" CFLAGS="-Os $PLATFORM_FLAGS" >/dev/null
 fi
 
 touch src/main.janet   # jpm caches the image on the entry mtime
 jpm build
 
 CC="${CC:-cc}"
-"$CC" -Os -mmacosx-version-min=11.0 -I"$SRC_DIR/src/include" -I"$SRC_DIR/src/conf" \
+"$CC" -Os $PLATFORM_FLAGS -I"$SRC_DIR/src/include" -I"$SRC_DIR/src/conf" \
   -c build/ontrop.c -o build/ontrop.o
-"$CC" -mmacosx-version-min=11.0 build/ontrop.o "$LIB" -lm -lpthread -ldl -o build/ontrop
+"$CC" $PLATFORM_FLAGS build/ontrop.o "$LIB" -lm -lpthread -ldl -o build/ontrop
 strip -x build/ontrop 2>/dev/null || true
 printf 'built %s (%s bytes)\n' "build/ontrop" "$(wc -c < build/ontrop | tr -d ' ')"

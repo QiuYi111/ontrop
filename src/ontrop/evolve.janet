@@ -288,19 +288,42 @@
    :wall-ms wall
    :workspace ws})
 
+(defn- run-candidate-tests [candidate]
+  (def out @[])
+  (each t (or (candidate :tests) @[])
+    (def ctx (h/make-harness))
+    (put ctx :config {:provider :mock :model "mock" :color false})
+    (put ctx :ui (ui/null-ui))
+    (put ctx :state @{:steer @[] :cancelled false})
+    (put ctx :session (session/make-session {:id "candidate-test"}))
+    (def r
+      (protect
+        (do
+          (h/mount ctx core/plugin)
+          (h/mount ctx candidate)
+          ((t :run) ctx))))
+    (array/push out {:name (string "self:" (or (t :name) "test"))
+                     :ok (and (r 0) (if (r 1) true false))
+                     :reasons (if (r 0) @[] @[(string (r 1))])}))
+  out)
+
 (defn evaluate
-  "Run every scenario against a candidate plugin table."
+  "Run every scenario against a candidate plugin table, then the candidate's
+  own :tests assertions."
   [candidate &opt opts]
   (def opts (or opts @{}))
   (def results @[])
   (each sc (scenario-scripts "/tmp")
     (array/push results (run-scenario candidate sc (opts :config))))
-  (def passed (count |($ :ok) results))
-  @{:pass (= passed (length results))
+  (def self-tests (if candidate (run-candidate-tests candidate) @[]))
+  (def all (array/concat results self-tests))
+  (def passed (count |($ :ok) all))
+  @{:pass (= passed (length all))
     :passed passed
-    :total (length results)
-    :tokens (reduce (fn [acc r] (+ acc (r :tokens))) 0 results)
-    :results results})
+    :total (length all)
+    :tokens (reduce (fn [acc r] (+ acc (or (r :tokens) 0))) 0 results)
+    :results all
+    :self-tests self-tests})
 
 # ---------------------------------------------------------------------------
 # admission + lineage
@@ -312,8 +335,9 @@
   hits)
 
 (defn admit
-  "Static checks + scenario evaluation. Returns an evidence table."
-  [ctx plugin]
+  "Static checks + scenario evaluation. Returns an evidence table. A strategy
+  handler may pass an already-computed :evaluation."
+  [ctx plugin &opt evaluation]
   (def src (or (plugin :source) ""))
   (def bad (forbidden? src))
   (def reasons @[])
@@ -327,9 +351,10 @@
                     (string "missing dependency " d)))
           (or (plugin :deps) @[])))
   (when dep-error (array/push reasons dep-error))
-  (def evaluation (if (empty? reasons)
-                    (evaluate plugin)
-                    @{:pass false :results @[] :passed 0 :total 0 :tokens 0}))
+  (def evaluation (or evaluation
+                      (if (empty? reasons)
+                        (evaluate plugin)
+                        @{:pass false :results @[] :passed 0 :total 0 :tokens 0})))
   (when (not (empty? reasons))
     (put evaluation :pass false))
   @{:plugin (plugin :name)
@@ -347,19 +372,15 @@
    :at (os/time)})
 
 (defn commit!
-  "Persist the plugin source, evidence and index entry, then hot-swap."
+  "Hot-swap first; only then persist the source, evidence and index entry.
+  If persistence fails the previous plugin is remounted and the new lineage
+  directory is removed, so memory and the ledger do not diverge."
   [ctx plugin evidence]
+  (def name (plugin :name))
+  (def old (get (ctx :plugins) name))
   (def dir (string (lineage-dir) "/" (evidence :hash)))
-  (u/ensure-dir dir)
-  (u/write-file (string dir "/plugin.janet") (or (plugin :source) ""))
-  (u/write-file (string dir "/evidence.janet")
-                (string (string/format "%j" (dissoc* evidence)) "\n"))
-  (u/write-file (string dir "/meta.janet")
-                (string (string/format "%j" {:name (plugin :name)
-                                             :version (plugin :version)
-                                             :hash (evidence :hash)
-                                             :parent (evidence :parent)
-                                             :at (evidence :at)}) "\n"))
+  (put plugin :hash (evidence :hash))
+  (h/remount ctx plugin)
   (def entry {:hash (evidence :hash)
               :name (plugin :name)
               :version (plugin :version)
@@ -371,23 +392,66 @@
               :total (u/get-in evidence [:eval :total])
               :tokens (u/get-in evidence [:eval :tokens])
               :note (plugin :description)})
-  (def es (array/concat (read-index) @[entry]))
-  (u/ensure-dir (lineage-dir))
-  (write-index es)
-  (put plugin :hash (evidence :hash))
-  (h/remount ctx plugin)
+  (def w
+    (protect
+      (do
+        (u/ensure-dir dir)
+        (u/write-file (string dir "/plugin.janet") (or (plugin :source) ""))
+        (u/write-file (string dir "/evidence.janet")
+                      (string (string/format "%j" (dissoc* evidence)) "\n"))
+        (u/write-file (string dir "/meta.janet")
+                      (string (string/format "%j" {:name (plugin :name)
+                                                   :version (plugin :version)
+                                                   :hash (evidence :hash)
+                                                   :parent (evidence :parent)
+                                                   :at (evidence :at)}) "\n"))
+        (u/ensure-dir (lineage-dir))
+        (write-index (array/concat (read-index) @[entry])))))
+  (unless (w 0)
+    (if old
+      (protect (h/remount ctx old))
+      (protect (h/unmount ctx name)))
+    (protect (os/execute ["/bin/rm" "-rf" dir] :p))
+    (error (string "lineage write failed after hot-swap: " (w 1))))
   {:entry entry :evidence evidence :dir dir})
 
+(defn- default-propose [payload] (payload :plugin))
+(defn- default-evaluate [payload] (evaluate (payload :plugin)))
+(defn- default-admit [ctx payload] (admit ctx (payload :plugin) (payload :evaluation)))
+(defn- default-select [payload]
+  (if (= :admitted (u/get-in (payload :evidence) [:verdict])) :commit :reject))
+
+(defn- strategy [ctx tag payload fallback]
+  (if (h/handled? ctx tag)
+    (h/dispatch ctx tag payload)
+    (fallback payload)))
+
+(defn mount-strategies [ctx]
+  (h/handle ctx :evolve/propose (fn [p next c] (default-propose p)))
+  (h/handle ctx :evolve/evaluate (fn [p next c] (default-evaluate p)))
+  (h/handle ctx :evolve/admit (fn [p next c] (default-admit c p)))
+  (h/handle ctx :evolve/select (fn [p next c] (default-select p)))
+  nil)
+
 (defn evolve!
-  "Propose -> admit -> commit for an in-memory plugin table."
+  "Propose -> evaluate -> admit -> select -> commit. Each stage is an
+  :evolve/* effect; the defaults below are the reference smoke policy."
   [ctx plugin]
-  (def evidence (admit ctx plugin))
+  (def proposed
+    (strategy ctx :evolve/propose {:plugin plugin} default-propose))
+  (def evaluation
+    (strategy ctx :evolve/evaluate {:plugin proposed} default-evaluate))
+  (def evidence
+    (strategy ctx :evolve/admit {:plugin proposed :evaluation evaluation}
+              (fn [p] (default-admit ctx p))))
   (when (and (not= :admitted (evidence :verdict))
-             (empty? (or (plugin :source) "")))
+             (empty? (or (proposed :source) "")))
     (put evidence :reasons
          (array/concat (evidence :reasons) @["candidate has no source to commit"])))
-  (if (= :admitted (evidence :verdict))
-    (commit! ctx plugin evidence)
+  (def decision
+    (strategy ctx :evolve/select {:plugin proposed :evidence evidence} default-select))
+  (if (= :commit decision)
+    (commit! ctx proposed evidence)
     {:rejected true :evidence evidence}))
 
 (defn evolve-file! [ctx path]
@@ -445,6 +509,7 @@
    :fn (fn [args ctx] (json/encode (rollback! ctx (args :hash))))})
 
 (defn mount [ctx]
+  (mount-strategies ctx)
   (h/add-tool ctx (evolve-tool))
   (h/add-tool ctx (lineage-tool))
   (h/add-tool ctx (rollback-tool))

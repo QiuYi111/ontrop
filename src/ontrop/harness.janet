@@ -110,8 +110,13 @@
 (defn add-tool [ctx t]
   (def name (string (t :name)))
   (unless (t :fn) (error (string "tool " name " has no :fn")))
+  (def prev (get (ctx :tools) name))
   (put (ctx :tools) name t)
-  (on-cleanup! (fn [] (put (ctx :tools) name nil))) t)
+  (on-cleanup! (fn []
+                 (if prev
+                   (put (ctx :tools) name prev)
+                   (put (ctx :tools) name nil))))
+  t)
 
 (defn tool [ctx name]
   (get (ctx :tools) (string name)))
@@ -141,13 +146,14 @@
   (unless (cmd :run) (error (string "command " name " has no :run")))
   (def names @[name])
   (each a (or (cmd :aliases) @[]) (array/push names a))
+  (def prev @{})
   (each n names
-    (when (get (ctx :commands) n)
-      (error (string "command " n " is already registered")))
+    (put prev n (get (ctx :commands) n))
     (put (ctx :commands) n (merge cmd {:name name :alias-of name})))
   (on-cleanup! (fn []
                  (each n names
-                   (when (= name ((get (ctx :commands) n) :alias-of))
+                   (if-let [p (get prev n)]
+                     (put (ctx :commands) n p)
                      (put (ctx :commands) n nil)))))
   cmd)
 
@@ -170,8 +176,13 @@
 # services
 
 (defn provide [ctx name value]
+  (def prev (get (ctx :services) name))
   (put (ctx :services) name value)
-  (on-cleanup! (fn [] (put (ctx :services) name nil))) value)
+  (on-cleanup! (fn []
+                 (if (nil? prev)
+                   (put (ctx :services) name nil)
+                   (put (ctx :services) name prev))))
+  value)
 
 (defn service [ctx name &opt dflt]
   (get (ctx :services) name dflt))
@@ -208,6 +219,7 @@
             :description (or (p :description) "")
             :deps (or (p :deps) @[])
             :source (p :source)
+            :setup (p :setup)
             :hash (or (p :hash) (if (p :source) (u/content-hash (p :source)) nil))
             :mounted-at (os/time)
             :cleanups cs})
@@ -233,11 +245,38 @@
   (each name (reverse (array ;(ctx :order)))
     (unmount ctx name)))
 
+(defn- move-order! [ctx name idx]
+  (when (and idx (>= idx 0))
+    (def order (ctx :order))
+    (def cur (index-of order name))
+    (when cur
+      (array/remove order cur 1)
+      (array/insert order (min idx (length order)) name))))
+
 (defn remount
-  "Hot-swap a plugin: LIFO unmount, then mount the new definition."
+  "Hot-swap a plugin atomically: unmount the old definition, mount the new
+  one, and put the old definition back if setup fails."
   [ctx p]
-  (unmount ctx (p :name))
-  (mount ctx p))
+  (def name (p :name))
+  (def old (get (ctx :plugins) name))
+  (def idx (index-of (ctx :order) name))
+  (when old (unmount ctx name))
+  (def r (protect (mount ctx p)))
+  (if (r 0)
+    (do
+      (move-order! ctx name idx)
+      (r 1))
+    (do
+      (def restored
+        (if old
+          (protect (mount ctx old))
+          [true nil]))
+      (when (and old (restored 0))
+        (move-order! ctx name idx))
+      (error (string "remount of " name " failed: " (r 1)
+                     (if (and old (not (restored 0)))
+                       (string "; restoring the old plugin also failed: " (restored 1))
+                       ""))))))
 
 (defn plugin-list [ctx]
   (map (fn [n] (get (ctx :plugins) n)) (ctx :order)))
