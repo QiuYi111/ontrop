@@ -67,12 +67,12 @@ resolve_latest() {
 }
 
 if [ -z "$VERSION" ]; then
-  VERSION=$(resolve_latest) || die "could not resolve the latest release; set ONTROP_VERSION=v0.3.9"
+  VERSION=$(resolve_latest) || die "could not resolve the latest release; set ONTROP_VERSION=v0.4.2"
 fi
 case "$VERSION" in
   v[0-9]*) ;;
   [0-9]*) VERSION="v$VERSION" ;;
-  *) die "invalid version: $VERSION (expected v0.3.9 or 0.3.0)" ;;
+  *) die "invalid version: $VERSION (expected v0.4.2 or 0.3.0)" ;;
 esac
 VER=${VERSION#v}
 ASSET="ontrop-$VER-macos-$ARCH.tar.gz"
@@ -109,6 +109,11 @@ SRC="$TMP/ontrop-$VER-macos-$ARCH/$BIN"
 mkdir -p "$PREFIX/bin"
 install -m 755 "$SRC" "$PREFIX/bin/$BIN"
 xattr -d com.apple.quarantine "$PREFIX/bin/$BIN" 2>/dev/null || true
+if [ -d "$TMP/ontrop-$VER-macos-$ARCH/src" ]; then
+  mkdir -p "$PREFIX/share/ontrop"
+  rm -rf "$PREFIX/share/ontrop/src"
+  cp -R "$TMP/ontrop-$VER-macos-$ARCH/src" "$PREFIX/share/ontrop/src"
+fi
 
 BINPATH="$PREFIX/bin/$BIN"
 say ""

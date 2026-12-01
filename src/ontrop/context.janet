@@ -8,7 +8,7 @@
 (import ./util :as u)
 
 (def default-sections
-  [:identity :environment :tools :janet :workflow :sandbox :session])
+  [:identity :environment :tools :janet :workflow :sandbox :source :session])
 
 (defn- block [lines]
   (string/join lines "\n"))
@@ -72,6 +72,14 @@
     "plus the tools this session allows. There is no os/, file/ or ffi access there."
     "Ask for a capability by calling the tool you need instead."]))
 
+(defn source-section [ctx]
+  (block
+   ["Source access"
+    "The real ontrop source ships with the binary. Before proposing or editing a plugin, read it:"
+    "- source tool: {path: \"src/ontrop/harness.janet\"} or {symbol: \"add-tool\"}"
+    "- live: , (source \"src/ontrop/evolve.janet\"), , (find-source \"add-tool\")"
+    "Do not guess at harness APIs when the code is installed and readable."]))
+
 (defn session-section [ctx]
   (when-let [sess (ctx :session)]
     (block
@@ -86,6 +94,7 @@
     :janet (janet-section ctx)
     :workflow (workflow-section ctx)
     :sandbox (sandbox-section ctx)
+    :source (source-section ctx)
     :session (session-section ctx)
     (if (string? name) name "")))
 

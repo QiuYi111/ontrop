@@ -7,7 +7,7 @@
 # Publishing needs npm auth; this script only builds and smoke-tests the
 # package locally.
 set -eu
-VERSION="${VERSION:-0.3.9}"
+VERSION="${VERSION:-0.4.2}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="$ROOT/dist-npm"
 PKG="$OUT/package"
@@ -24,6 +24,7 @@ for arch in arm64 x86_64; do
 done
 
 cp README.md LICENSE NOTICE "$PKG/"
+cp -R "$ROOT/src" "$PKG/src"
 
 cat > "$PKG/bin/ontrop.js" <<'JS'
 #!/usr/bin/env node
@@ -43,7 +44,8 @@ if (!arch) {
 }
 const bin = path.join(__dirname, "..", "vendor", "ontrop-darwin-" + arch);
 try { fs.chmodSync(bin, 0o755); } catch (_) {}
-const r = spawnSync(bin, process.argv.slice(2), { stdio: "inherit", env: process.env });
+const env = { ...process.env, ONTROP_SOURCE_DIR: path.join(__dirname, "..", "src") };
+const r = spawnSync(bin, process.argv.slice(2), { stdio: "inherit", env });
 if (r.error) {
   console.error("ontrop: failed to execute " + bin + ": " + r.error.message);
   process.exit(1);
@@ -59,7 +61,7 @@ cat > "$PKG/package.json" <<JSON
   "description": "Sub-1 MB live-hackable Janet Lisp agent harness (macOS binaries)",
   "license": "MIT",
   "bin": { "ontrop": "bin/ontrop.js" },
-  "files": ["bin", "vendor", "README.md", "LICENSE", "NOTICE"],
+  "files": ["bin", "vendor", "src", "README.md", "LICENSE", "NOTICE"],
   "os": ["darwin"],
   "engines": { "node": ">=16" },
   "repository": { "type": "git", "url": "https://github.com/QiuYi111/ontrop" },

@@ -30,7 +30,7 @@
     (put c :config @{:model "m"})
     (def r (live/eval-code c "(do (put (ctx :state) :x 7) ((ctx :state) :x))"))
     (t/eq "7" (r :value))
-    (t/ok (string/find "\"m\"" ((live/eval-code c "((ctx :config) :model)") :value)))))
+    (t/ok (string/find "m" ((live/eval-code c "((ctx :config) :model)") :value)))))
 
 (t/test "tool functions are callable from live code"
   (fn []

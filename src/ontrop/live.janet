@@ -11,6 +11,7 @@
 (import ./evolve :as evolve)
 (import ./effects :as effects)
 (import ./theme :as theme)
+(import ./sources :as sources)
 
 (def prefixes @["h/" "u/" "json/" "session/" "snap/" "evolve/" "effects/" "theme/"])
 
@@ -36,7 +37,7 @@
 (defn- tool-bindings [ctx]
   (def out @[])
   (each name (h/tool-names ctx)
-    (when (not= "eval" name)
+    (when (and (not= "eval" name) (not= "source" name))
       (def t (h/tool ctx name))
       (when t
         (array/push out
@@ -98,13 +99,26 @@
      ['theme/green theme/green] ['theme/red theme/red] ['theme/amber theme/amber]
      ['theme/cyan theme/cyan] ['theme/purple theme/purple]]
     (put base name @{:value value}))
+  (def source-fn
+    (fn [&opt x]
+      (cond
+        (nil? x) (((h/tool ctx "source") :fn) @{} ctx)
+        (string? x) (sources/read x)
+        (or (table? x) (struct? x)) (((h/tool ctx "source") :fn) x ctx)
+        :else (sources/find (string x)))))
+  (put base 'source @{:value source-fn})
+  (put base 'sources @{:value (fn [] (sources/list-files))})
+  (put base 'find-source @{:value (fn [x &opt n] (sources/find (string x) n))})
   (each [sym f] (tool-bindings ctx)
     (put base sym @{:value f}))
   base)
 
 (defn- describe-value [v]
-  (def r (protect (string/format "%j" v)))
-  (if (r 0) (r 1) (string (type v))))
+  (if (string? v)
+    v
+    (do
+      (def r (protect (string/format "%j" v)))
+      (if (r 0) (r 1) (string (type v))))))
 
 (defn eval-code
   "Evaluate `code` in a child env with h/u/json/session/snap/... available.

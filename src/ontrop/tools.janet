@@ -4,6 +4,7 @@
 # registered as a plugin. Nothing in the loop knows these exist.
 
 (import ./util :as u)
+(import ./sources :as sources)
 (import ./sandbox :as sandbox)
 
 (def default-read-lines 2000)
@@ -304,8 +305,28 @@
                 :required @["code"]}
    :fn eval-fn})
 
+(defn source-tool []
+  {:name "source"
+   :description "Read ontrop's own installed source tree. Use {path: \"src/ontrop/harness.janet\"} for a file, {symbol: \"add-tool\"} to locate definitions, or no args to list files. This is the real code shipped with the binary, not a guess."
+   :parameters {:type "object"
+                :properties {:path {:type "string" :description "path under src/, e.g. src/ontrop/loop.janet"}
+                             :symbol {:type "string" :description "symbol or text to search for"}
+                             :limit {:type "number"}}
+                :required @[]}
+   :fn (fn [args ctx]
+         (cond
+           (and (args :symbol) (not (empty? (args :symbol))))
+           (sources/find (args :symbol) (args :limit))
+           (and (args :path) (not (empty? (args :path))))
+           (string ";; " (args :path) "\n" (sources/read (args :path)))
+           :else
+           (do
+             (def fs (sources/list-files))
+             (string "ontrop source tree (" (length fs) " files):\n"
+                     (string/join (slice fs 0 (min 80 (length fs))) "\n")))))})
+
 (defn core-tools []
-  [(read-tool) (write-tool) (edit-tool) (bash-tool) (grep-tool) (eval-tool)])
+  [(read-tool) (write-tool) (edit-tool) (bash-tool) (grep-tool) (eval-tool) (source-tool)])
 
 (defn sandbox-caps
   "Capabilities granted to sandboxed code. Wrapped so each call is a normal
@@ -325,7 +346,8 @@
                 (v :content))
               (string v)))
           (error (string "tool failed: " (r 1)))))))
-  @{"read" (fn [path &opt offset limit]
+  @{"source" (fn [path] (sources/read path))
+    "read" (fn [path &opt offset limit]
              (call "read" {:path path :offset offset :limit limit}))
     "write" (fn [path content] (call "write" {:path path :content content}))
     "edit" (fn [path old new &opt all]

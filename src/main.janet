@@ -15,7 +15,7 @@
 (import ./ontrop/setup :as setup)
 (import ./ontrop/term :as term)
 
-(def VERSION "0.3.9")
+(def VERSION "0.4.2")
 
 (def usage-text
   (string/join

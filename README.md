@@ -226,6 +226,21 @@ usually comes before `/opt/homebrew/bin` in `PATH`; if you later install via
 Homebrew, remove `~/.local/bin/ontrop` (or `hash -r` in the current shell) so the
 Homebrew binary is the one that runs.
 
+### Source access
+
+The release ships `src/` and `examples/` with the binary (Homebrew:
+`share/ontrop/src`, npm: `$ONTROP_SOURCE_DIR`, installer:
+`~/.local/share/ontrop/src`). The model gets a `source` tool; from the REPL:
+
+```text
+, (sources)                              # list installed source files
+, (source "src/ontrop/loop.janet")       # read a real file
+, (find-source "add-tool")               # locate definitions
+```
+
+This is the actual code packaged with the build, so self-evolution can read the
+harness API instead of guessing.
+
 ### Read-only mode
 
 ```bash

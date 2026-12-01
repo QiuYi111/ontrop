@@ -11,7 +11,7 @@
 # release runs on Big Sur and later. Unsigned; the release notes explain the
 # one-time quarantine removal for downloaded binaries.
 set -eu
-VERSION="${VERSION:-0.3.9}"
+VERSION="${VERSION:-0.4.2}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD="$ROOT/.build"
 JANET_VERSION=1.43.1
@@ -74,7 +74,9 @@ for variant in arm64 x86_64 universal; do
     x86_64) cp build/ontrop-x86_64 "$dir/ontrop" ;;
     universal) cp build/ontrop "$dir/ontrop" ;;
   esac
-  cp README.md LICENSE NOTICE "$dir/"
+  cp README.md LICENSE NOTICE project.janet "$dir/"
+  cp -R "$ROOT/src" "$dir/src"
+  cp -R "$ROOT/examples" "$dir/examples"
   tar -czf "dist/$(basename "$dir").tar.gz" -C dist "$(basename "$dir")"
 done
 
