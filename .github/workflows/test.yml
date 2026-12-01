@@ -44,3 +44,6 @@ jobs:
             | grep -q "ontrop"
           printf ', (h/describe ctx)\n/quit\n' | ./ontrop-ci --provider mock --no-color \
             | grep -q "plugins"
+          printf ', (source "src/ontrop/loop.janet")\n/quit\n' | \
+            ONTROP_SOURCE_DIR="$GITHUB_WORKSPACE/src" ./ontrop-ci --provider mock --no-color \
+            | grep -q "loop-fn"
