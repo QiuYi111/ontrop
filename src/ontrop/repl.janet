@@ -288,6 +288,46 @@
   (when (> (length cur) 0) (array/push out (string cur)))
   out)
 
+(defn- resume-path! [st path]
+  (def r (protect (((h/command (ctx) "resume") :run) (ctx) @[path])))
+  (if (r 0)
+    (print-line! st (string (r 1)))
+    (print-line! st (theme/red (string "! " (r 1)))))
+  (refresh! st)
+  (line/render! (ed)))
+
+(defn- resume-latest! [st]
+  (def cur ((ctx) :session))
+  (def ss (filter |(not= ($ :path) (cur :file)) (session/list-sessions)))
+  (if (empty? ss)
+    (do (print-line! st (theme/dim "  no other sessions; /new to start one"))
+        (line/render! (ed)))
+    (resume-path! st ((first ss) :path))))
+
+(defn- open-session-picker [st]
+  (def cur ((ctx) :session))
+  (def ss (filter |(not= ($ :path) (cur :file)) (session/list-sessions)))
+  (if (empty? ss)
+    (do
+      (print-line! st (theme/dim "  no other sessions; /new to start one"))
+      (line/render! (ed)))
+    (do
+      (def items
+        (map (fn [s]
+               (def r (protect (session/summary (s :path))))
+               (if r
+                 (let [sum (r 1)]
+                   {:label (sum :title)
+                    :summary (string (s :name) " · " (u/ago (s :mtime))
+                                     " · " (sum :events) " events")
+                    :path (s :path)})
+                 {:label (s :name) :summary (u/ago (s :mtime)) :path (s :path)}))
+             (slice ss 0 (min 8 (length ss)))))
+      (line/set-picker! (ed) items
+                        (fn [item] (resume-path! st (item :path)))
+                        "Resume session")
+      (line/render! (ed)))))
+
 (defn- cmd-run [st input]
   (def args (split-args (string/slice input 1)))
   (def name (first args))
@@ -301,11 +341,13 @@
       (if (r 0)
         (do
           (def v (r 1))
+          (def picker? (and (table? v) (= :sessions (v :picker))))
           (cond
             (= v :quit) (put st :quit true)
+            picker? (if (st :tty?) (open-session-picker st) (resume-latest! st))
             (and v (string? v) (not (empty? v))) (theme/line v)
             nil)
-          (refresh! st))
+          (unless picker? (refresh! st)))
         (theme/line (string (theme/red "! ") (r 1))))
       (line/render! (ed)))))
 
@@ -447,6 +489,7 @@
   (refresh! st)
   (def ch (ev/chan 128))
   (def tty? (term/tty?))
+  (put st :tty? tty?)
   (theme/init! {:color (and tty?
                             (not= false (u/get-in (ctx) [:config :color] true)))})
   (when tty? (term/raw!) (term/ensure-width))

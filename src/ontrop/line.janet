@@ -27,6 +27,7 @@
   (def opts (or opts @{}))
   (def ed @{:buf "" :cur 0 :prompt (or (opts :prompt) (fn [] "> "))
             :complete (opts :complete) :menu nil :sel 0
+            :picker nil :picker-sel 0 :picker-cb nil :picker-title nil
             :history @[] :hidx 0 :draft "" :silent (opts :silent)
             :max-menu 5})
   (when-let [h (opts :history)]
@@ -41,7 +42,22 @@
   (set (ed :buf) "")
   (set (ed :cur) 0)
   (set (ed :menu) nil)
-  (set (ed :sel) 0))
+  (set (ed :sel) 0)
+  (set (ed :picker) nil)
+  (set (ed :picker-sel) 0))
+
+(defn set-picker!
+  "Open a transient selector below the input line. items are
+  {:label :summary :value}; cb receives the chosen item."
+  [ed items cb &opt title]
+  (set (ed :picker) (if (empty? items) nil items))
+  (set (ed :picker-sel) 0)
+  (set (ed :picker-cb) cb)
+  (set (ed :picker-title) (or title "Select")))
+
+(defn clear-picker! [ed]
+  (set (ed :picker) nil)
+  (set (ed :picker-sel) 0))
 
 (defn- prompt-text [ed] ((ed :prompt)))
 
@@ -56,7 +72,7 @@
 
 (defn- ghost-suffix [ed]
   (def m (ed :menu))
-  (when (and m (= 1 (length m)))
+  (when (and (not (ed :picker)) m (= 1 (length m)))
     (def best ((first m) :insert))
     (def buf (ed :buf))
     (when (and best (> (length best) (length buf))
@@ -95,19 +111,26 @@
       (def room (- avail (term/display-width (win :pre)) (term/display-width (win :text))))
       (when (> room 0)
         (w (theme/dim (term/cut-display g room)))))
-    (def menu (ed :menu))
+    (def picker (ed :picker))
+    (def menu (if picker picker (ed :menu)))
     (when (and menu (not (empty? menu)))
-      (def shown (slice menu 0 (min (ed :max-menu) (length menu))))
+      (def shown (slice menu 0 (min (if picker 8 (ed :max-menu)) (length menu))))
+      (def header (if picker (string "  " (theme/dim (or (ed :picker-title) "Select")) "  "
+                                     (theme/dim "↑↓ · Enter · Esc")) ""))
+      (when picker
+        (w (theme/newline))
+        (w (term/cut-ansi header (max 10 (- width 2)))))
+      (var entry-index 0)
       (each entry shown
         (w (theme/newline))
-        (def i (index-of shown entry))
-        (def selected (= i (ed :sel)))
+        (def selected (= entry-index (if picker (ed :picker-sel) (ed :sel))))
+        (++ entry-index)
         (def bullet (if selected (theme/accent "▸") " "))
         (def name (if selected (theme/accent (entry :label)) (theme/bold (entry :label))))
         (def summary (theme/dim (string "  " (or (entry :summary) ""))))
         (w (term/cut-ansi (string "  " bullet " " name summary)
                           (max 10 (- width 2)))))
-      (w (string "\x1b[" (length shown) "A")))
+      (w (string "\x1b[" (+ (length shown) (if picker 1 0)) "A")))
     (w "\r")
     (def col (+ pw (term/display-width (win :pre)) (win :cursor)))
     (when (> col 0) (w (string "\x1b[" col "C")))))
@@ -157,7 +180,23 @@
 (defn handle!
   "Apply one decoded key. Returns :submit, :eof, :cancel or nil."
   [ed key]
-  (cond
+  (if (ed :picker)
+    (do
+      (def n (length (ed :picker)))
+      (case key
+        :up (set (ed :picker-sel) (mod (dec (ed :picker-sel)) n))
+        :down (set (ed :picker-sel) (mod (inc (ed :picker-sel)) n))
+        :shift-tab (set (ed :picker-sel) (mod (dec (ed :picker-sel)) n))
+        :enter (do
+                 (def item ((ed :picker) (ed :picker-sel)))
+                 (set (ed :picker) nil)
+                 (when-let [cb (ed :picker-cb)] (cb item)))
+        :esc (set (ed :picker) nil)
+        :ctrl-c (set (ed :picker) nil)
+        nil)
+      (render! ed)
+      nil)
+    (cond
     (= key :enter) :submit
     (= key :eof) :eof
     (= key :ctrl-c)
@@ -227,7 +266,7 @@
       (do (set (ed :sel) (mod (dec (ed :sel)) (length (ed :menu)))) nil)
       nil)
     (and (string? key) (> (length key) 0)) (insert-text! ed key)
-    nil))
+    nil)))
 
 (defn submit!
   "Echo the accepted line into scrollback, reset the editor, return the text."

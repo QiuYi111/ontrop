@@ -70,6 +70,12 @@
     (run ctx "steer" @["read" "the" "docs"])
     (t/eq @["read the docs"] ((ctx :state) :steer))))
 
+(t/test "bare resume asks the REPL for a picker"
+  (fn []
+    (def a (new-agent))
+    (def r (run (a :ctx) "resume"))
+    (t/eq :sessions (r :picker))))
+
 (t/test "resume switches the live session and rename retitles it"
   (fn []
     (def path (string "/tmp/s_old-" (os/time) ".janetl"))

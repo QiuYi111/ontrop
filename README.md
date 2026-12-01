@@ -184,8 +184,8 @@ Inside the REPL:
 
 ```text
 /sessions                    # titles, ids, age, event counts
-/resume                      # switch to the most recent other session
-/resume <id|title|path>      # switch to a specific one
+/resume                      # open the ↑/↓ session picker
+/resume <id|title|path>      # switch directly
 /rename <title>              # rename the current session
 ```
 

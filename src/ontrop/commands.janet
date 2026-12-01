@@ -129,22 +129,21 @@
   (need-idle ctx "/resume")
   (def cur (sess ctx))
   (def spec (string/join args " "))
-  (def path
-    (if (empty? spec)
-      (do
-        (def ss (filter |(not= ($ :path) (cur :file)) (session/list-sessions)))
-        (if (empty? ss) nil ((first ss) :path)))
-      (session/resolve-session spec)))
-  (unless path (error "no other session to resume; /sessions or /new"))
-  (when (= path (cur :file)) (error "already in this session"))
-  (def fresh (session/load-session path))
-  (put ctx :session fresh)
-  (when-let [a ((ctx :state) :agent)] (put a :session fresh))
-  (when-let [outs ((ctx :state) :tool-outputs)] (array/clear outs))
-  (def s (session/summary path))
-  (string "resumed: " (theme/accent (s :title))
-          "  " (theme/dim (string "(" (s :events) " events · " (s :turns) " turns)"))
-          "\n  " path))
+  (if (empty? spec)
+    # The REPL turns this sentinel into an interactive selector.
+    @{:picker :sessions}
+    (do
+      (def path (session/resolve-session spec))
+      (unless path (error (string "no session matches " spec)))
+      (when (= path (cur :file)) (error "already in this session"))
+      (def fresh (session/load-session path))
+      (put ctx :session fresh)
+      (when-let [a ((ctx :state) :agent)] (put a :session fresh))
+      (when-let [outs ((ctx :state) :tool-outputs)] (array/clear outs))
+      (def s (session/summary path))
+      (string "resumed: " (theme/accent (s :title))
+              "  " (theme/dim (string "(" (s :events) " events · " (s :turns) " turns)"))
+              "\n  " path))))
 
 (defn cmd-rename [ctx args]
   (def t (string/trim (string/join args " ")))
@@ -368,7 +367,7 @@
     {:name "expand" :group "context" :summary "展开最近折叠的工具输出"
      :usage "/expand [n]" :run cmd-expand}
     {:name "session" :group "context" :summary "当前会话信息" :run cmd-session}
-    {:name "resume" :group "context" :summary "接续一个历史会话（默认最近一个）"
+    {:name "resume" :group "context" :summary "接续一个历史会话（无参数打开选择器）"
      :usage "/resume [id|title|path]" :run cmd-resume}
     {:name "rename" :group "context" :summary "给当前会话起名"
      :usage "/rename <title>" :run cmd-rename}

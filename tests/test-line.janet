@@ -82,6 +82,31 @@
     (t/eq nil (e :menu))
     (t/eq :submit (line/handle! e :enter))))
 
+(t/test "session picker selects with arrows and Enter"
+  (fn []
+    (def chosen @{:v nil})
+    (def e (editor))
+    (line/set-picker! e
+                      @[{:label "one" :value 1}
+                        {:label "two" :value 2}]
+                      (fn [item] (put chosen :v (item :value)))
+                      "Pick")
+    (t/ok (e :picker))
+    (line/handle! e :down)
+    (line/handle! e :enter)
+    (t/eq 2 (chosen :v))
+    (t/eq nil (e :picker))))
+
+(t/test "picker Esc cancels without choosing"
+  (fn []
+    (def chosen @{:v nil})
+    (def e (editor))
+    (line/set-picker! e @[{:label "one" :value 1}]
+                      (fn [item] (put chosen :v (item :value))))
+    (line/handle! e :esc)
+    (t/eq nil (e :picker))
+    (t/eq nil (chosen :v))))
+
 (t/test "unicode editing is codepoint safe"
   (fn []
     (def e (editor))
