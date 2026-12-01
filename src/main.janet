@@ -12,6 +12,8 @@
 (import ./ontrop/evolve :as evolve)
 (import ./ontrop/web :as web)
 (import ./ontrop/repl :as repl)
+(import ./ontrop/setup :as setup)
+(import ./ontrop/term :as term)
 
 (def VERSION "0.2.0")
 
@@ -39,6 +41,7 @@
      "      --cwd <dir>"
      "      --max-steps <n>"
      "      --no-color"
+     "      --no-setup         never prompt for a model key on first run"
      "      --verbose"
      ""
      "subcommands"
@@ -84,6 +87,7 @@
       (= a "--cwd") (put (o :overrides) :cwd (next-arg))
       (= a "--max-steps") (put (o :overrides) :max-steps (scan-number (next-arg)))
       (= a "--no-color") (put (o :overrides) :color false)
+      (= a "--no-setup") (put o :no-setup true)
       (= a "--color") (put (o :overrides) :color true)
       (= a "--verbose") (put (o :overrides) :verbose true)
       (= a "--")
@@ -185,10 +189,20 @@
            (ev/give ch :ontrop/eof)))
   proc)
 
+(defn maybe-setup! [o]
+  (when (and (term/tty?)
+             (not (o :no-setup))
+             (not (os/getenv "ONTROP_NO_SETUP"))
+             (setup/needs? (config/resolve (o :overrides))))
+    (def r (protect (setup/run!)))
+    (unless (r 0)
+      (print (string "setup skipped: " (r 1))))))
+
 (defn repl-mode [o]
   (def script (if (o :script) (load-script (o :script))))
   (def session-file (o :session))
   (when-let [cwd ((o :overrides) :cwd)] (os/cd (u/expand-home cwd)))
+  (maybe-setup! o)
   (repl/run {:agent-opts {:overrides (o :overrides)
                           :session-file session-file
                           :mock-script script}}))
@@ -317,6 +331,19 @@
 # ---------------------------------------------------------------------------
 # subcommands
 
+(defn cmd-config [o]
+  (def cfg (config/resolve (o :overrides)))
+  (def p (config/provider-name cfg))
+  (def key (or (cfg :api-key) ""))
+  (print (string "config:   " (config/config-path)))
+  (print (string "provider: " p))
+  (print (string "model:    " (or (cfg :model) "")))
+  (print (string "base-url: " (or (cfg :base-url) "")))
+  (print (string "api-key:  " (if (empty? key) "not set" "set")))
+  (when (setup/needs? cfg)
+    (print "")
+    (print "run `ontrop setup` to configure a provider/key, or export OPENAI_API_KEY / ANTHROPIC_API_KEY.")))
+
 (defn cmd-sessions [args]
   (def ss (session/list-sessions))
   (if (empty? ss)
@@ -408,6 +435,8 @@
     "evolve" (cmd-evolve (o :sub-args))
     "rollback" (cmd-rollback (o :sub-args))
     "web" (web-mode (merge o {:mode :web}))
+    "setup" (setup/run! {:force true})
+    "config" (cmd-config o)
     "version" (print (string "ontrop " VERSION))
     "help" (print usage-text)
     (case (o :mode)

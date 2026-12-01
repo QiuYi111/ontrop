@@ -43,10 +43,32 @@ case "$(uname -m)" in
   *) die "unsupported architecture: $(uname -m)" ;;
 esac
 
+resolve_latest() {
+  # GET + redirect (more portable than HEAD through proxies/CDNs)
+  tag=$(curl -fsSL -o /dev/null -w '%{url_effective}' \
+          "https://github.com/$REPO/releases/latest" 2>/dev/null \
+        | sed -n 's#.*/tag/##p')
+  case "$tag" in
+    v[0-9]*) printf '%s\n' "$tag"; return 0 ;;
+  esac
+  # fallback: the release API
+  tag=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
+        | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+        | head -n 1)
+  case "$tag" in
+    v[0-9]*) printf '%s\n' "$tag"; return 0 ;;
+  esac
+  return 1
+}
+
 if [ -z "$VERSION" ]; then
-  VERSION=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null | sed 's#.*/tag/##')
-  [ -n "$VERSION" ] && [ "$VERSION" != "latest" ] || die "could not resolve the latest release"
+  VERSION=$(resolve_latest) || die "could not resolve the latest release; set ONTROP_VERSION=v0.2.0"
 fi
+case "$VERSION" in
+  v[0-9]*) ;;
+  [0-9]*) VERSION="v$VERSION" ;;
+  *) die "invalid version: $VERSION (expected v0.2.0 or 0.2.0)" ;;
+esac
 VER=${VERSION#v}
 ASSET="ontrop-$VER-macos-$ARCH.tar.gz"
 BASE="https://github.com/$REPO/releases/download/$VERSION"

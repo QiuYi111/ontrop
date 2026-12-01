@@ -84,14 +84,16 @@
 (defn require-key [cfg]
   (def p (provider-name cfg))
   (when (and (not= p :mock) (not= p :echo) (empty? (or (cfg :api-key) "")))
-    (error (string "no API key for provider " p ". Set api_key in "
-                   (config-path) " or export OPENAI_API_KEY / ANTHROPIC_API_KEY, "
-                   "or run offline with --provider mock/echo.")))
+    (error (string "no API key for provider " p ". Run `ontrop setup`, set api_key in "
+                   (config-path) ", or export OPENAI_API_KEY / ANTHROPIC_API_KEY. "
+                   "Offline: --provider mock/echo.")))
   cfg)
 
 (defn save-file [cfg &opt path]
-  (u/write-file (or path (config-path))
-                (string (string/format "%j" cfg) "\n")))
+  (def p (or path (config-path)))
+  (u/write-file p (string (string/format "%j" cfg) "\n"))
+  (protect (os/execute ["/bin/chmod" "600" p] :p))
+  p)
 
 (defn init-file [&opt path]
   (def p (or path (config-path)))
