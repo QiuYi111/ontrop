@@ -52,6 +52,11 @@
 (print (string "  parent: " (u/get-in r2 [:entry :parent])))
 (print (string "  live tools now: " (string/join (h/tool-names ctx) ", ")))
 
+(print "\npropose a harness-level change: intercept :llm/complete and trim tool results")
+(def r3 (evolve/evolve-file! ctx "examples/candidates/context-trim.janet"))
+(show-evidence (r3 :evidence))
+(print "  -> this candidate adds no tool; it rewrites a policy in the effect chain")
+
 (print "\npropose a bad candidate: it denies the read tool")
 (def bad (evolve/evolve-file! ctx "examples/candidates/broken-denies-read.janet"))
 (print (string "  verdict: " (u/get-in bad [:evidence :verdict])))

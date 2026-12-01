@@ -236,6 +236,11 @@ mock 脚本、期望的最终文本 / 工具序列 / 工具输出子串 / 是否
 `meta.janet`，并向 `index.janet` 追加 entry；随后 `harness/remount` 热切换。
 回滚按 hash/名字查找 entry，重新编译源码并 `remount`。
 
+候选不限于工具：它可以在 `setup` 里 `intercept` 任意 effect（如 `:llm/complete`
+裁剪上下文、`:ctx/compact` 改写压缩策略、`:tool/exec` 加策略），因此"自进化"
+覆盖的是 Harness 本身。`examples/candidates/context-trim.janet` 是这条路径的示例，
+`tests/test-evolve.janet` 断言拦截器确实改变了模型收到的上下文。
+
 ## 10. 安全模型
 
 | 边界 | 机制 | 已验证 |

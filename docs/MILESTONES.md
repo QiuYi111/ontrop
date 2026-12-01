@@ -125,7 +125,7 @@ janet tests/test-web.janet        # 8 tests：HTML、state、SSE、prompt、fork
 
 **验收**
 ```bash
-make test                     # 18 suites / 147 tests
+make test                     # 18 suites / 148 tests
 make build && ./build/ontrop  # TTY：菜单/Tab/历史/Steer；管道：纯文本
 printf ', (+ 1 2)\n/tree\n/quit\n' | ./build/ontrop --no-color --provider mock
 ```
@@ -133,7 +133,7 @@ printf ', (+ 1 2)\n/tree\n/quit\n' | ./build/ontrop --no-color --provider mock
 ## 总体验收
 
 ```bash
-make test        # 18 suites / 147 tests，全绿
+make test        # 18 suites / 148 tests，全绿
 make build       # build/ontrop, ~860KB
 ./build/ontrop --version
 ```

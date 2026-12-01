@@ -89,7 +89,7 @@
                   'map map 'filter filter 'reduce reduce 'count count
                   'keys keys 'values values 'pairs pairs 'eachp eachp
                   'array array 'table table 'buffer buffer
-                  'put put 'get get 'length length 'type type
+                  'put put 'get get 'length length 'type type 'merge merge
                   'error error 'protect protect 'assert assert 'not not
                   'number? number? 'string? string? 'table? table? 'array? array?
                   'json/encode json/encode 'json/decode json/decode

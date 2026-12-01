@@ -148,4 +148,25 @@
     (t/ok (r 0))
     (t/eq :rejected (u/get-in (r 1) [:evidence :verdict]))))
 
+(t/test "candidates can change harness policy, not only add tools"
+  (fn []
+    (def src (u/read-file "examples/candidates/context-trim.janet"))
+    (def plugin (evolve/eval-plugin-source src))
+    (def a (new-agent))
+    (def ctx (a :ctx))
+    (def cfg (ctx :config))
+    (put cfg :context-budget 100000)
+    (put cfg :mock-script
+         @[(fn [opts]
+             (def tool-msg (some |(when (= :tool ($ :role)) $) (opts :messages)))
+             {:content (if (and tool-msg (<= (length (tool-msg :content)) 500))
+                         "trimmed" "untrimmed")})])
+    (h/mount ctx {:name :trim
+                  :deps @[:core]
+                  :setup (plugin :setup)})
+    (def r (h/dispatch ctx :llm/complete
+                       {:messages @[{:role :tool :content (string/repeat "x" 2000)}]
+                        :tools @[]}))
+    (t/eq "trimmed" (r :content))))
+
 (t/run "evolve")
