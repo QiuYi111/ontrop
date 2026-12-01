@@ -188,9 +188,18 @@ curl -fsSL https://raw.githubusercontent.com/QiuYi111/ontrop/main/install.sh | s
 ontrop
 ```
 
-Force a mirror with `--mirror github` or `--mirror jsdelivr`. The npm tarball
-with both macOS binaries is assembled by `./tools/build-npm.sh`; it is not on
-the npm registry yet.
+Force a mirror with `--mirror github` or `--mirror jsdelivr`.
+
+npm (both macOS binaries are inside the package):
+
+```bash
+npm install -g ontrop
+# or run without installing
+npx ontrop
+
+# China mirror
+npm install -g ontrop --registry=https://registry.npmmirror.com
+```
 
 Use **one** install method. The curl installer writes to `~/.local/bin`, which
 usually comes before `/opt/homebrew/bin` in `PATH`; if you later install via
