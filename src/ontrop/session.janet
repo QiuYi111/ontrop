@@ -203,7 +203,12 @@
         (array/push out {:name name
                          :path (string d "/" name)
                          :mtime (or (os/stat (string d "/" name) :modified) 0)}))))
-  (sort-by |(- ($ :mtime)) out))
+  (sort out (fn [a b]
+              (def ma (a :mtime))
+              (def mb (b :mtime))
+              (if (= ma mb)
+                (> (a :name) (b :name))
+                (> ma mb)))))
 
 (defn latest-session []
   (def ss (list-sessions))
