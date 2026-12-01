@@ -19,6 +19,8 @@
     @{:label "Ollama (local, no key)" :provider :openai
       :base "http://127.0.0.1:11434/v1" :model "qwen2.5-coder" :local true}
     @{:label "Custom OpenAI-compatible endpoint" :provider :openai
+      :base "" :model ""}
+    @{:label "Custom Anthropic-compatible endpoint" :provider :anthropic
       :base "" :model ""}])
 
 (defn needs?

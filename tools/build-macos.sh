@@ -11,7 +11,7 @@
 # release runs on Big Sur and later. Unsigned; the release notes explain the
 # one-time quarantine removal for downloaded binaries.
 set -eu
-VERSION="${VERSION:-0.2.1}"
+VERSION="${VERSION:-0.2.2}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD="$ROOT/.build"
 JANET_VERSION=1.43.1

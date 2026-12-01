@@ -113,6 +113,7 @@ ontrop
 | DeepSeek | `:openai` | `DEEPSEEK_API_KEY` | `https://api.deepseek.com/v1` |
 | OpenRouter | `:openai` | `OPENROUTER_API_KEY` | `https://openrouter.ai/api/v1` |
 | Ollama / local | `:openai` | *(none)* | `http://127.0.0.1:11434/v1` |
+| Custom Anthropic-compatible | `:anthropic` | `ANTHROPIC_API_KEY` | your gateway URL |
 
 Or write the file yourself:
 

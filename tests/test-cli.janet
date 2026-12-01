@@ -21,7 +21,7 @@
   (fn []
     (def v (run-cli @["--version"]))
     (t/eq 0 (v :code))
-    (t/ok (string/find "ontrop 0.2.1" (v :out)))
+    (t/ok (string/find "ontrop 0.2.2" (v :out)))
     (def h (run-cli @["--help"]))
     (t/eq 0 (h :code))
     (t/ok (string/find "usage: ontrop" (h :out)))
@@ -45,6 +45,17 @@
     (def cfg (string (u/read-file p)))
     (t/ok (string/find ":model \"qwen2.5-coder\"" cfg))
     (t/eq "rw-------" (os/stat p :permissions))
+    (os/execute ["/bin/rm" "-f" p] :p)))
+
+(t/test "setup supports a custom Anthropic-compatible endpoint"
+  (fn []
+    (def p (string "/tmp/ontrop-anth-" (os/time) ".janet"))
+    (def r (run-cli @["--config" p "setup"]
+                    "7\nmy-model\nhttps://anthropic.example/v1\nsk-dummy\n"))
+    (t/eq 0 (r :code))
+    (def cfg (string (u/read-file p)))
+    (t/ok (string/find ":provider :anthropic" cfg))
+    (t/ok (string/find "https://anthropic.example/v1" cfg))
     (os/execute ["/bin/rm" "-f" p] :p)))
 
 (t/test "unknown flag exits 2"
