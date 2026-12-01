@@ -26,7 +26,7 @@ In **Janet** (a modern, embeddable Lisp), all of that engineering scaffolding co
 
 | | Claude Code / OpenCode | Pi | DSH (Cordis) | **ontrop** |
 | :--- | :--- | :--- | :--- | :--- |
-| **Footprint** | ~200 MB+ runtime | ~150 MB (Node/Bun) | Node/TS + build chain | **860,488 B single binary** (~5.6k LOC) |
+| **Footprint** | ~200 MB+ runtime | ~150 MB (Node/Bun) | Node/TS + build chain | **860,488 B single binary** (~5.6k LOC)¹ |
 | **Interface** | Full-screen TUI | Full-screen TUI | Web / CLI | **Live Streaming REPL** (zero terminal hijack) |
 | **Codemode Sandbox** | External / container | Embedded QuickJS | External | **Native `make-env` capability domain** |
 | **Plugin Kernel** | Built-in / hooks | Extensions | Cordis IoC container | **Plain prototype table + LIFO undo stack** |
@@ -110,20 +110,11 @@ Run modes: **Streaming REPL** (default) · **Print / Unix pipe (`-p`)** · **JSO
 
 ## Honest Boundaries
 
-No hype, no hidden caveats:
+- **Capability isolation, not CPU isolation.** `eval` removes `os`/`file`/`net`/`ffi`, but a runaway loop can still burn CPU. Use `bash` timeouts for untrusted compute.
+- **Admission is replay, not online learning.** Candidates are gated by fixed scenarios with a mock model. That proves "no deterministic regression", not "better with a real model".
+- **The web console is localhost-only and unauthenticated.** Don't expose it with `--host 0.0.0.0`.
 
-- **TLS is delegated to system `curl`**: Janet core has no TLS module, so HTTPS requests are spawned as a `curl` child process. The 860 KB binary links only `libSystem`/libc — it does **not** statically bundle a TLS stack, and the size comparison excludes the OS-provided `curl`/TLS. Fair comparison with Go/Rust/Zig binaries that embed TLS must state this.
-- **Self-contained, verified**: `web/index.html` is embedded at build time and the binary runs from `/tmp` with no repo files (`-p`, `--web`, `sandbox-exec`). Runtime state goes to `~/.ontrop`; runtime helpers are `/bin/sh`, `cat`, `stty`, `curl` (and `pbcopy` for `/copy`).
-- **Release build strips core docstrings/source-maps**: `(doc map)` etc. are unavailable in the shipped binary; this is where the 1.04 MB → 860 KB difference comes from.
-- **Capability isolation, not CPU isolation**: `eval` strips `os`/`file`/`net`/`ffi` symbols, but a malicious loop can still burn CPU. Use `bash` with hard timeouts for untrusted compute.
-- **Deterministic admission gate**: Self-evolution admission replays fixed scenarios with a mock model for millisecond determinism; real-LLM variance is tracked online post-admission. Admission is not online reinforcement learning.
-- **Evolution is not just tool synthesis**: candidates may intercept any effect, e.g. `examples/candidates/context-trim.janet` swaps in a context-trimming `:llm/complete` interceptor; `tests/test-evolve.janet` asserts it actually changes the model context.
-- **Content hashing**: Uses a dual 32-bit polynomial hash (16 hex chars) for lineage addressing — not cryptographically collision-resistant.
-- **Local Web UI**: Unauthenticated, bound strictly to `127.0.0.1`.
-
-Reproduce every number above with [docs/AUDIT.md](docs/AUDIT.md) (`stat`, `otool -L`, `/tmp` binary probe, test suite).
-
----
+¹ The 860 KB figure excludes the OS-provided TLS stack: Janet has no TLS module, so HTTPS is delegated to a system `curl` child process. Comparisons with binaries that statically bundle TLS should say so. Full audit: [docs/AUDIT.md](docs/AUDIT.md).
 
 ## Name
 
