@@ -44,21 +44,22 @@ case "$(uname -m)" in
 esac
 
 resolve_latest() {
-  # GET + redirect (more portable than HEAD through proxies/CDNs)
-  tag=$(curl -fsSL -o /dev/null -w '%{url_effective}' \
-          "https://github.com/$REPO/releases/latest" 2>/dev/null \
-        | sed -n 's#.*/tag/##p')
-  case "$tag" in
-    v[0-9]*) printf '%s\n' "$tag"; return 0 ;;
-  esac
-  # fallback: the release API
+  # API first: the /releases/latest redirect can be cached by a CDN for minutes
   tag=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
         | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
         | head -n 1)
   case "$tag" in
     v[0-9]*) printf '%s\n' "$tag"; return 0 ;;
   esac
+  # fallback: GET + redirect (no API rate limit)
+  tag=$(curl -fsSL -o /dev/null -w '%{url_effective}' \
+          "https://github.com/$REPO/releases/latest" 2>/dev/null \
+        | sed -n 's#.*/tag/##p')
+  case "$tag" in
+    v[0-9]*) printf '%s\n' "$tag"; return 0 ;;
+  esac
   return 1
+}
 }
 
 if [ -z "$VERSION" ]; then
