@@ -1,6 +1,6 @@
 # ontrop
 
-**A 932 KB self-evolving coding agent written in Janet Lisp.**
+**An 860 KB self-evolving coding agent written in Janet Lisp — possibly the smallest self-contained one around.**
 
 > *Ordinary agents use tools to finish tasks. `ontrop` treats itself as rollbackable data.*
 
@@ -26,7 +26,7 @@ In **Janet** (a modern, embeddable Lisp), all of that engineering scaffolding co
 
 | | Claude Code / OpenCode | Pi | DSH (Cordis) | **ontrop** |
 | :--- | :--- | :--- | :--- | :--- |
-| **Footprint** | ~200 MB+ runtime | ~150 MB (Node/Bun) | Node/TS + build chain | **932 KB single binary** (~3.8k LOC) |
+| **Footprint** | ~200 MB+ runtime | ~150 MB (Node/Bun) | Node/TS + build chain | **860,488 B single binary** (~5.6k LOC) |
 | **Interface** | Full-screen TUI | Full-screen TUI | Web / CLI | **Live Streaming REPL** (zero terminal hijack) |
 | **Codemode Sandbox** | External / container | Embedded QuickJS | External | **Native `make-env` capability domain** |
 | **Plugin Kernel** | Built-in / hooks | Extensions | Cordis IoC container | **Plain prototype table + LIFO undo stack** |
@@ -61,26 +61,41 @@ Plugins are just S-expressions. There is no privileged kernel — unload the `co
 Real lineage output from an `ontrop` session that taught itself a `wordcount` tool:
 
 ```text
-wordcount   7/7 scenarios passed   verdict=admitted   version=1
-            hash=2664087f1530eb26
+wordcount     7/7 scenarios passed   verdict=admitted   version=1
+              hash=2664087f1530eb26
+context-trim  7/7 scenarios passed   verdict=admitted   (intercepts :llm/complete;
+              adds no tool, rewrites a harness policy)
 ```
 
 ---
 
 ## Quick Start
 
-Try it completely offline in 5 seconds:
+Build the single binary (no prebuilt artifact is checked in):
+
+```bash
+# requires janet + jpm (brew install janet) and a C compiler;
+# the first build downloads Janet 1.43.1 and compiles a lean static libjanet
+make build
+# -> build/ontrop   860,488 bytes
+
+./build/ontrop --version
+```
+
+Then try it completely offline:
 
 ```bash
 # Run with the built-in mock provider
 ./build/ontrop --provider mock --script examples/mock-hello.janet -p "hi"
 
 # Watch live execution-state branching (marshal/unmarshal suspended Fiber)
-./build/ontrop --script examples/time-travel.janet
+janet examples/time-travel.janet
 
 # Watch evidence-gated self-evolution + rollback
-./build/ontrop --script examples/self-evolve.janet
+janet examples/self-evolve.janet
 ```
+
+`jpm build` also works for development, but links the system Janet and weighs ~1.04 MB.
 
 Or launch the live streaming REPL with your own OpenAI/DeepSeek/Anthropic-compatible endpoint:
 
@@ -97,10 +112,16 @@ Run modes: **Streaming REPL** (default) · **Print / Unix pipe (`-p`)** · **JSO
 
 No hype, no hidden caveats:
 
+- **TLS is delegated to system `curl`**: Janet core has no TLS module, so HTTPS requests are spawned as a `curl` child process. The 860 KB binary links only `libSystem`/libc — it does **not** statically bundle a TLS stack, and the size comparison excludes the OS-provided `curl`/TLS. Fair comparison with Go/Rust/Zig binaries that embed TLS must state this.
+- **Self-contained, verified**: `web/index.html` is embedded at build time and the binary runs from `/tmp` with no repo files (`-p`, `--web`, `sandbox-exec`). Runtime state goes to `~/.ontrop`; runtime helpers are `/bin/sh`, `cat`, `stty`, `curl` (and `pbcopy` for `/copy`).
+- **Release build strips core docstrings/source-maps**: `(doc map)` etc. are unavailable in the shipped binary; this is where the 1.04 MB → 860 KB difference comes from.
 - **Capability isolation, not CPU isolation**: `eval` strips `os`/`file`/`net`/`ffi` symbols, but a malicious loop can still burn CPU. Use `bash` with hard timeouts for untrusted compute.
-- **Deterministic admission gate**: Self-evolution admission replays fixed scenarios with a mock model for millisecond determinism; real-LLM variance is tracked online post-admission.
+- **Deterministic admission gate**: Self-evolution admission replays fixed scenarios with a mock model for millisecond determinism; real-LLM variance is tracked online post-admission. Admission is not online reinforcement learning.
+- **Evolution is not just tool synthesis**: candidates may intercept any effect, e.g. `examples/candidates/context-trim.janet` swaps in a context-trimming `:llm/complete` interceptor; `tests/test-evolve.janet` asserts it actually changes the model context.
 - **Content hashing**: Uses a dual 32-bit polynomial hash (16 hex chars) for lineage addressing — not cryptographically collision-resistant.
 - **Local Web UI**: Unauthenticated, bound strictly to `127.0.0.1`.
+
+Reproduce every number above with [docs/AUDIT.md](docs/AUDIT.md) (`stat`, `otool -L`, `/tmp` binary probe, test suite).
 
 ---
 
@@ -112,15 +133,15 @@ State itself is reversible.
 ## Architecture (For the Curious)
 
 <details>
-<summary>How Pi + DSH collapse into ~3,800 lines of Janet</summary>
+<summary>How Pi + DSH collapse into ~5,600 lines of Janet</summary>
 
 | Concept | Pi / DSH Approach | `ontrop` Primitive | File |
 | :--- | :--- | :--- | :--- |
-| Zero-privilege kernel | Cordis IoC container | Prototype table (`table/setproto`) | `harness.janet` |
-| Temporal composability | `ctx.effect()` teardown | Per-registration LIFO undo thunks | `harness.janet` |
-| Spatial scoping | `ctx.inject` overrides | Prototype inheritance + `clone-harness` | `harness.janet` |
-| Steer & interruption | Step/Turn state machine | Resumable `yield` algebraic effects | `effects.janet`, `loop.janet` |
-| Codemode sandbox | Embedded QuickJS | `eval` + `make-env` capability env | `sandbox.janet` |
-| Session tree | Append-only JSONL | S-expr event log + branch markers | `session.janet` |
+| Zero-privilege kernel | Cordis IoC container | Prototype table (`table/setproto`) | `src/ontrop/harness.janet` |
+| Temporal composability | `ctx.effect()` teardown | Per-registration LIFO undo thunks | `src/ontrop/harness.janet` |
+| Spatial scoping | `ctx.inject` overrides | Prototype inheritance + `clone-harness` | `src/ontrop/harness.janet` |
+| Steer & interruption | Step/Turn state machine | Resumable `yield` algebraic effects | `src/ontrop/effects.janet`, `src/ontrop/loop.janet` |
+| Codemode sandbox | Embedded QuickJS | `eval` + `make-env` capability env | `src/ontrop/sandbox.janet` |
+| Session tree | Append-only JSONL | S-expr event log + branch markers | `src/ontrop/session.janet` |
 
 </details>
