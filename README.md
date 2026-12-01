@@ -126,7 +126,53 @@ Or write the file yourself:
 ```
 
 Precedence is **CLI flags > environment > `~/.ontrop/config.janet` > defaults**.
+Reasoning effort is explicit: `ontrop --effort low|medium|high|max` (or set
+`:effort` in the config / use `/effort` inside the REPL). Output caps default by
+model family — DeepSeek on the OpenCode gateway gets 262,144 tokens rather than
+the old 8k truncation. `ontrop config` prints both values.
+
 No key is needed for `--provider mock` / `--provider echo` or the offline demos.
+
+### Read-only and shared context
+
+```bash
+ontrop --no-evolve        # introspection on, self-modification off
+```
+
+`--no-evolve` leaves `core`, `commands` and `,expr` intact but does not mount the
+evolution plugin, so `/evolve` and `/rollback` disappear. This is the safe seat
+for demos, audits and enterprise use.
+
+Shell commands are not a side channel: `!git diff` records its (truncated) output
+as a user event in the shared session, so the next model turn already knows what
+you just ran. Under `,expr` the tools are ordinary functions:
+`, (read {:path "src/main.janet" :limit 20})`, `(grep {...})`, `(bash {...})`.
+
+### Programmatic context (RLM) and harness diff
+
+Inside the `eval` sandbox, `(sub-query "...")` is a tool-less, budget-capped
+completion — enough to write Map-Reduce loops over long context in plain Janet.
+`/diff-run <prompt>` runs the same prompt through a baseline harness (core only)
+and the current harness and prints steps/tokens for both.
+
+Paths follow XDG: config in `$XDG_CONFIG_HOME/ontrop`, data (sessions, snapshots,
+lineage, history) in `$XDG_DATA_HOME/ontrop`, falling back to `~/.ontrop`.
+
+### Sessions and resume
+
+Every event is appended to a session log under
+`$XDG_DATA_HOME/ontrop/sessions` (or `~/.ontrop/sessions` when XDG is unset):
+
+```bash
+ontrop --resume            # continue the most recent session
+ontrop --resume <id|prefix|path>
+ontrop sessions            # list sessions from the shell
+/sessions                  # list them inside the REPL
+```
+
+`--session <file>` still opens an explicit log. Closing the terminal no longer
+loses the thread — restart with `ontrop --resume` and the model sees the same
+history.
 
 ### Build from source
 
@@ -172,6 +218,10 @@ Run modes: **Streaming REPL** (default) · **Print / Unix pipe (`-p`)** · **JSO
 - **Capability isolation, not CPU isolation.** `eval` removes `os`/`file`/`net`/`ffi`, but a runaway loop can still burn CPU. Use `bash` timeouts for untrusted compute.
 - **Admission is replay, not online learning.** Candidates are gated by fixed scenarios with a mock model. That proves "no deterministic regression", not "better with a real model".
 - **The web console is localhost-only and unauthenticated.** Don't expose it with `--host 0.0.0.0`.
+- **RLM is token-budgeted, not free.** `(sub-query ...)` draws from `:rlm-budget`
+  (default 100k tokens); disable it with `:rlm false`.
+- **Shell output enters context truncated.** `!cmd` records at most 4,000
+  characters per call, so a noisy build log will not eat the context window.
 
 ¹ The ~880 KB figure excludes the OS-provided TLS stack: Janet has no TLS module, so HTTPS is delegated to a system `curl` child process. Comparisons with binaries that statically bundle TLS should say so.
 

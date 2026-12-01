@@ -86,11 +86,16 @@
       (ask-secret "api key (input hidden)")))
   (when (and (not (p :local)) (empty? key))
     (error "api key is required for a network provider"))
+  (def effort
+    (keyword (ask "reasoning effort (off/low/medium/high/max)" "high")))
+  (unless (some |(= effort $) @[:off :low :medium :high :max])
+    (error "effort must be off, low, medium, high or max"))
   (def path
     (write! {:provider (p :provider)
              :model model
              :base-url base
-             :api-key key}))
+             :api-key key
+             :effort effort}))
   (out (string "\nsaved " path "\n"
                "try: ontrop -p \"say hi\"\n"))
   path)

@@ -13,6 +13,7 @@
 (import ../ontrop/llm :as llm)
 (import ../ontrop/tools :as tools)
 (import ../ontrop/json :as json)
+(import ../ontrop/config :as config)
 
 (defn- ui-call [ctx name & args]
   (when-let [ui (ctx :ui)]
@@ -42,10 +43,19 @@
                    :tools tool-specs
                    :model (payload :model)
                    :temperature (payload :temperature)
-                   :max-tokens (payload :max-tokens)
+                   :max-tokens (or (payload :max-tokens)
+                                   (config/effective-max-tokens cfg))
+                   :effort (config/effective-effort cfg)
                    :provider (payload :provider)
-                   :on-delta (fn [s] (ui-call ctx :delta s))}))
+                   :on-delta (fn [s] (ui-call ctx :delta s))
+                   :on-thinking (fn [t] (ui-call ctx :thinking t))}))
   (ui-call ctx :status nil)
+  (when (and (some |(= (resp :stop-reason) $) @[:max_tokens :length])
+             (empty? (string/trim (or (resp :content) ""))))
+    (ui-call ctx :error
+             (string "model stopped at the output limit ("
+                     (config/effective-max-tokens cfg)
+                     " tokens) without text; raise :max-tokens or lower :effort")))
   resp)
 
 (defn- handle-build [payload next ctx]
@@ -136,10 +146,36 @@
   (array/clear q)
   out)
 
+(defn- sub-query
+  "One-shot, tool-less LLM call exposed to sandboxed Janet as (sub-query ...).
+  This is the primitive for map-reduce over long context; the budget is USD-free
+  but token-bounded so a runaway loop cannot drain an account."
+  [ctx q &opt opts]
+  (def opts (or opts @{}))
+  (def cfg (ctx :config))
+  (when (= false (cfg :rlm)) (error "RLM is disabled (:rlm false)"))
+  (def budget (or (cfg :rlm-budget) 100000))
+  (def used (or (u/get-in ctx [:state :rlm-tokens]) 0))
+  (when (>= used budget) (error (string "RLM budget exhausted (" used "/" budget ")")))
+  (def r
+    (llm/complete ctx cfg
+                  {:messages @[{:role :system
+                                :content "You are a focused sub-query. Return only the requested result."}
+                               {:role :user :content (string q)}]
+                   :max-tokens (min 8192 (or (opts :max-tokens) 4096))
+                   :effort :low
+                   :tools @[]}))
+  (def usage (or (r :usage) @{}))
+  (put (ctx :state) :rlm-tokens
+       (+ used (or (usage :in) 0) (or (usage :out) 0)))
+  (or (r :content) ""))
+
 (defn mount [ctx]
   (each t (tools/core-tools)
     (h/add-tool ctx t))
-  (put (ctx :state) :sandbox-caps (tools/sandbox-caps ctx))
+  (def caps (tools/sandbox-caps ctx))
+  (put caps "sub-query" (fn [q &opt opts] (sub-query ctx q opts)))
+  (put (ctx :state) :sandbox-caps caps)
   (h/handle ctx :ctx/build handle-build)
   (h/handle ctx :llm/complete handle-llm)
   (h/handle ctx :session/append handle-append)

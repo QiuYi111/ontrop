@@ -21,7 +21,7 @@
   (fn []
     (def v (run-cli @["--version"]))
     (t/eq 0 (v :code))
-    (t/ok (string/find "ontrop 0.2.2" (v :out)))
+    (t/ok (string/find "ontrop 0.3.0" (v :out)))
     (def h (run-cli @["--help"]))
     (t/eq 0 (h :code))
     (t/ok (string/find "usage: ontrop" (h :out)))
@@ -39,7 +39,7 @@
 (t/test "setup writes a 0600 config from stdin"
   (fn []
     (def p (string "/tmp/ontrop-setup-" (os/time) ".janet"))
-    (def r (run-cli @["--config" p "setup"] "5\n\n"))
+    (def r (run-cli @["--config" p "setup"] "5\n\n\n"))
     (t/eq 0 (r :code))
     (t/ok (string/find "saved" (r :out)))
     (def cfg (string (u/read-file p)))
@@ -51,12 +51,64 @@
   (fn []
     (def p (string "/tmp/ontrop-anth-" (os/time) ".janet"))
     (def r (run-cli @["--config" p "setup"]
-                    "7\nmy-model\nhttps://anthropic.example/v1\nsk-dummy\n"))
+                    "7\nmy-model\nhttps://anthropic.example/v1\nsk-dummy\n\n"))
     (t/eq 0 (r :code))
     (def cfg (string (u/read-file p)))
     (t/ok (string/find ":provider :anthropic" cfg))
+    (t/ok (string/find ":effort :high" cfg))
     (t/ok (string/find "https://anthropic.example/v1" cfg))
     (os/execute ["/bin/rm" "-f" p] :p)))
+
+(t/test "--resume continues the latest session"
+  (fn []
+    (def d (string "/tmp/ontrop-cli-resume-" (os/time)))
+    (u/ensure-dir d)
+    (os/setenv "ONTROP_SESSION_DIR" d)
+    (def r1 (run-cli @["--provider" "mock" "--script" "examples/mock-hello.janet"
+                       "--no-color"] "first-turn\n/quit\n"))
+    (t/eq 0 (r1 :code))
+    (def r2 (run-cli @["--resume" "--provider" "mock" "--script" "examples/mock-hello.janet"
+                       "--no-color"] "/tree\n/quit\n"))
+    (t/eq 0 (r2 :code))
+    (t/ok (string/find "first-turn" (r2 :out)))
+    (os/setenv "ONTROP_SESSION_DIR" nil)
+    (os/execute ["/bin/rm" "-rf" d] :p)))
+
+(t/test "--no-evolve hides mutation but keeps introspection"
+  (fn []
+    (def r (run-cli @["--no-evolve" "--provider" "mock" "--script" "examples/mock-hello.janet"
+                      "--no-color"] "/plugins\n/help\n/quit\n"))
+    (t/eq 0 (r :code))
+    (t/not-ok (string/find "evolution  v1" (r :out)))
+    (t/ok (string/find "core" (r :out)))
+    (t/ok (string/find "commands" (r :out)))))
+
+(t/test "! output is appended to the shared session"
+  (fn []
+    (def d (string "/tmp/ontrop-shell-" (os/time)))
+    (u/ensure-dir d)
+    (os/setenv "ONTROP_SESSION_DIR" d)
+    (def r (run-cli @["--provider" "mock" "--script" "examples/mock-hello.janet"
+                      "--no-color"] "!echo shared-marker\n/quit\n"))
+    (t/eq 0 (r :code))
+    (def f (first (filter |(string/has-suffix? ".janetl" $) (os/dir d))))
+    (def text (string (u/read-file (string d "/" f))))
+    (t/ok (string/find "shared-marker" text))
+    (t/ok (string/find "[shell]" text))
+    (os/setenv "ONTROP_SESSION_DIR" nil)
+    (os/execute ["/bin/rm" "-rf" d] :p)))
+
+(t/test "XDG_CONFIG_HOME / XDG_DATA_HOME are respected"
+  (fn []
+    (def root (string "/tmp/ontrop-xdg-" (os/time)))
+    (os/setenv "XDG_CONFIG_HOME" (string root "/config"))
+    (os/setenv "XDG_DATA_HOME" (string root "/data"))
+    (def r (run-cli @["config"]))
+    (t/eq 0 (r :code))
+    (t/ok (string/find (string root "/config/ontrop/config.janet") (r :out)))
+    (os/setenv "XDG_CONFIG_HOME" nil)
+    (os/setenv "XDG_DATA_HOME" nil)
+    (os/execute ["/bin/rm" "-rf" root] :p)))
 
 (t/test "unknown flag exits 2"
   (fn []

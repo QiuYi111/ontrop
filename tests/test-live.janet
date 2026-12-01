@@ -32,6 +32,14 @@
     (t/eq "7" (r :value))
     (t/ok (string/find "\"m\"" ((live/eval-code c "((ctx :config) :model)") :value)))))
 
+(t/test "tool functions are callable from live code"
+  (fn []
+    (def r (live/eval-code (ctx) "(echo @{})"))
+    (t/eq true (r :ok))
+    (t/eq "1" (r :value))
+    (def r2 (live/eval-code (ctx) "(tool \"echo\" @{})"))
+    (t/eq true (r2 :ok))))
+
 (t/test "errors are returned, not raised"
   (fn []
     (def r (live/eval-code (ctx) "(error \"boom\")"))

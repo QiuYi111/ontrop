@@ -10,6 +10,7 @@
 (import ./agent :as agent)
 (import ./theme :as theme)
 (import ./term :as term)
+(import ./paths :as paths)
 (import ./line :as line)
 (import ./live :as live)
 (import ./harness :as h)
@@ -194,6 +195,11 @@
     :status (fn [s]
               (put st :status s)
               (when s (line/render! (ed))))
+    :thinking (fn [t]
+                (def n (+ (or (st :think-chars) 0) (length t)))
+                (put st :think-chars n)
+                (put st :status (string "thinking · " (theme/human-tokens n)))
+                (line/render! (ed)))
     :end-stream (fn []
                   (put st :streaming false)
                   (line/erase! (ed))
@@ -316,7 +322,14 @@
   (os/proc-wait p)
   (def text (string out))
   (put ((ctx) :state) :last-shell text)
-  (when (> (length text) 0) (theme/write (string (theme/dim text))))
+  (when (> (length text) 0)
+    (theme/write (string (theme/dim text)))
+    (def plain (term/strip-ansi text))
+    (def clipped (u/truncate plain 4000 "\n[truncated]"))
+    (session/append! ((ctx) :session) :user
+                     {:content (string "[shell] " cmd "\n" clipped)
+                      :shell true})
+    (print-line! st (theme/dim "  ↳ recorded in shared context")))
   (line/render! (ed)))
 
 (defn- start-turn [st text]
@@ -421,7 +434,7 @@
   (set *state* st)
   (def ed* (line/make {:prompt prompt-fn
                        :complete (completer st)
-                       :history (string u/home "/.ontrop/history")
+                       :history (paths/history)
                        :silent (not (term/tty?))}))
   (put st :ed ed*)
   (def ui (make-ui st))
@@ -472,7 +485,7 @@
      (term/restore!)
      (eprint "repl error: " e)
      (each fr (debug/stacktrace f 20) (eprint "  " fr))))
-  (line/save-history! ed* (string u/home "/.ontrop/history"))
+  (line/save-history! ed* (paths/history))
   (term/restore!)
   (protect (os/proc-kill cat true))
   (when tty? (theme/line (theme/dim "bye")))

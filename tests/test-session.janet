@@ -112,4 +112,22 @@
     (t/ok (string/has-suffix? "-b.janetl" f2))
     (t/eq 1 (length ((s/load-session f2) :events)))))
 
+(t/test "resolve-session by latest, prefix and path"
+  (fn []
+    (def d (string "/tmp/ontrop-resolve-" (os/time)))
+    (u/ensure-dir d)
+    (setdyn :ontrop/session-dir d)
+    (def a (s/make-session {:id "s_alpha" :file (string d "/s_alpha.janetl")}))
+    (s/append! a :user {:content "first"})
+    (s/save-session a)
+    (os/sleep 0.02)
+    (def b (s/make-session {:id "s_beta" :file (string d "/s_beta.janetl")}))
+    (s/append! b :user {:content "second"})
+    (s/save-session b)
+    (t/eq (string d "/s_beta.janetl") (s/resolve-session nil))
+    (t/eq (string d "/s_beta.janetl") (s/resolve-session "s_bet"))
+    (t/eq (string d "/s_alpha.janetl") (s/resolve-session (string d "/s_alpha.janetl")))
+    (t/eq nil (s/resolve-session "s_nope"))
+    (os/execute ["/bin/rm" "-rf" d] :p)))
+
 (t/run "session")

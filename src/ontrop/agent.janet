@@ -14,7 +14,7 @@
 (import ../plugins/commands :as commands)
 
 (defn default-session-file [cfg]
-  (def dir (or (cfg :session-dir) (string u/home "/.ontrop/sessions")))
+  (def dir (or (cfg :session-dir) (session/session-dir)))
   (u/ensure-dir dir)
   (string dir "/" (u/uid "s_") ".janetl"))
 
@@ -24,7 +24,9 @@
   (def ctx (h/make-harness))
   (put ctx :config cfg)
   (put ctx :ui (or (opts :ui) (ui/null-ui)))
-  (put ctx :state @{:steer @[] :cancelled false :mock-index 0 :started (os/time)})
+  (put ctx :state @{:steer @[] :cancelled false :mock-index 0
+                    :started (os/time)
+                    :no-evolve (= false (opts :evolution))})
   (def sess
     (cond
       (opts :session) (opts :session)
@@ -41,7 +43,7 @@
     (session/append! sess :meta {:key :model :value (cfg :model)})
     (session/save-session sess))
   (h/mount ctx core/plugin)
-  (unless (opts :evolution)
+  (unless (= false (opts :evolution))
     (h/mount ctx evolution/plugin))
   (unless (opts :commands)
     (h/mount ctx commands/plugin))

@@ -15,7 +15,7 @@
 (import ./ontrop/setup :as setup)
 (import ./ontrop/term :as term)
 
-(def VERSION "0.2.2")
+(def VERSION "0.3.0")
 
 (def usage-text
   (string/join
@@ -32,16 +32,19 @@
      "      --provider <name>  openai | anthropic | mock | echo"
      "      --model <name>"
      "      --base-url <url>"
-     "      --api-key <key>"
+     "      --api-key <key>
+      --effort <level>   off | low | medium | high | max"
      "      --script <file>    mock provider response script (Janet array)"
      ""
      "agent"
      "      --config <file>    default ~/.ontrop/config.janet"
-     "      --session <file>   resume a session log"
+     "      --session <file>   resume a session log
+      --resume [id]      continue the latest session (or one id/prefix/path)"
      "      --cwd <dir>"
      "      --max-steps <n>"
      "      --no-color"
-     "      --no-setup         never prompt for a model key on first run"
+     "      --no-setup         never prompt for a model key on first run
+      --no-evolve        read-only: no evolve tools, lineage or hot-swap"
      "      --verbose"
      ""
      "subcommands"
@@ -84,6 +87,13 @@
       (= a "--model") (put (o :overrides) :model (next-arg))
       (= a "--base-url") (put (o :overrides) :base-url (next-arg))
       (= a "--api-key") (put (o :overrides) :api-key (next-arg))
+      (= a "--effort") (put (o :overrides) :effort (keyword (next-arg)))
+      (= a "--resume")
+      (do
+        (def nxt (get argv (inc i)))
+        (if (and nxt (not (string/has-prefix? "-" nxt)))
+          (do (put o :resume nxt) (++ i))
+          (put o :resume :latest)))
       (= a "--script") (put o :script (next-arg))
       (= a "--config") (put o :config (next-arg))
       (= a "--session") (put o :session (next-arg))
@@ -91,6 +101,7 @@
       (= a "--max-steps") (put (o :overrides) :max-steps (scan-number (next-arg)))
       (= a "--no-color") (put (o :overrides) :color false)
       (= a "--no-setup") (put o :no-setup true)
+      (= a "--no-evolve") (put o :no-evolve true)
       (= a "--color") (put (o :overrides) :color true)
       (= a "--verbose") (put (o :overrides) :verbose true)
       (= a "--")
@@ -119,6 +130,16 @@
   (unless (array? script) (fail "mock script must be an array of responses"))
   script)
 
+(defn- session-file-for [o]
+  (or (o :session)
+      (when (o :resume)
+        (def spec (if (= :latest (o :resume)) nil (o :resume)))
+        (def p (session/resolve-session spec))
+        (unless p
+          (fail (string "no session found for --resume "
+                        (if (= :latest (o :resume)) "latest" (o :resume)))))
+        p)))
+
 (defn make-cli-agent [o &opt mode]
   (def cfg-overrides (merge (o :overrides) @{}))
   (def ui-t (ui/make {:mode (or mode :print)
@@ -126,9 +147,10 @@
                                (and (not= :json mode) (not= false (cfg-overrides :color)))
                                (cfg-overrides :color))}))
   (def script (if (o :script) (load-script (o :script))))
-  (def session-file (o :session))
+  (def session-file (session-file-for o))
   (when-let [cwd (cfg-overrides :cwd)] (os/cd (u/expand-home cwd)))
   (def a (agent/make-agent {:overrides cfg-overrides
+                            :evolution (not (o :no-evolve))
                             :ui ui-t
                             :session-file session-file
                             :mock-script script}))
@@ -203,16 +225,17 @@
 
 (defn repl-mode [o]
   (def script (if (o :script) (load-script (o :script))))
-  (def session-file (o :session))
+  (def session-file (session-file-for o))
   (when-let [cwd ((o :overrides) :cwd)] (os/cd (u/expand-home cwd)))
   (maybe-setup! o)
   (repl/run {:agent-opts {:overrides (o :overrides)
+                          :evolution (not (o :no-evolve))
                           :session-file session-file
                           :mock-script script}}))
 
 (defn web-mode [o]
   (def script (if (o :script) (load-script (o :script))))
-  (def session-file (o :session))
+  (def session-file (session-file-for o))
   (when-let [cwd ((o :overrides) :cwd)] (os/cd (u/expand-home cwd)))
   (def started
     (protect
@@ -220,6 +243,7 @@
       {:port (or (o :port) 7788)
        :host (or (o :host) "127.0.0.1")
        :agent-opts {:overrides (o :overrides)
+                    :evolution (not (o :no-evolve))
                     :session-file session-file
                     :mock-script script}})))
   (unless (started 0)
@@ -343,6 +367,8 @@
   (print (string "model:    " (or (cfg :model) "")))
   (print (string "base-url: " (or (cfg :base-url) "")))
   (print (string "api-key:  " (if (empty? key) "not set" "set")))
+  (print (string "max-tok:  " (config/effective-max-tokens cfg)))
+  (print (string "effort:   " (or (config/effective-effort cfg) "provider default")))
   (when (setup/needs? cfg)
     (print "")
     (print "run `ontrop setup` to configure a provider/key, or export OPENAI_API_KEY / ANTHROPIC_API_KEY.")))

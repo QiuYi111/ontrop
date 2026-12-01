@@ -9,6 +9,7 @@
 # Rollback: any earlier entry can be remounted by hash prefix.
 
 (import ./util :as u)
+(import ./paths :as paths)
 (import ./json :as json)
 (import ./harness :as h)
 (import ./session :as session)
@@ -21,7 +22,7 @@
 (defn lineage-dir []
   (or (dyn :ontrop/lineage-dir)
       (os/getenv "ONTROP_LINEAGE_DIR")
-      (string u/home "/.ontrop/lineage")))
+      (paths/lineage)))
 
 (defn- index-path [&opt dir]
   (string (or dir (lineage-dir)) "/index.janet"))

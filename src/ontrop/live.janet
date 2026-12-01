@@ -18,6 +18,23 @@
   (def s (string sym))
   (some |(string/has-prefix? $ s) prefixes))
 
+(defn- tool-bindings [ctx]
+  (def out @[])
+  (each name (h/tool-names ctx)
+    (when (not= "eval" name)
+      (def t (h/tool ctx name))
+      (when t
+        (array/push out [(symbol name)
+                         (fn [args]
+                           (def a (if (or (table? args) (struct? args)) args @{}))
+                           ((t :fn) a ctx))]))))
+  (array/push out ['tool
+                   (fn [name &opt args]
+                     (def t (h/tool ctx (string name)))
+                     (unless t (error (string "no such tool: " name)))
+                     ((t :fn) (or args @{}) ctx))])
+  out)
+
 (defn env-for [ctx]
   (def base (table/setproto @{} nil))
   (def cur (curenv))
@@ -31,6 +48,8 @@
                       ['cwd (os/cwd)]
                       ['describe h/describe]]
     (put base name @{:value value}))
+  (each [sym f] (tool-bindings ctx)
+    (put base sym @{:value f}))
   base)
 
 (defn- describe-value [v]

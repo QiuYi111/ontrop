@@ -9,8 +9,9 @@
 # tree in one flat append-only file. Nothing is ever rewritten.
 
 (import ./util :as u)
+(import ./paths :as paths)
 
-(def default-dir (string u/home "/.ontrop/sessions"))
+(def default-dir (paths/sessions))
 
 (defn session-dir []
   (or (dyn :ontrop/session-dir)
@@ -207,6 +208,34 @@
 (defn latest-session []
   (def ss (list-sessions))
   (if (empty? ss) nil ((first ss) :path)))
+
+(defn resolve-session
+  "Resolve a path, full id, id prefix or 'latest' to a session file."
+  [spec]
+  (def p (and spec (not= spec "latest") (u/expand-home (string spec))))
+  (cond
+    (and p (os/stat p :mode)) p
+    (or (nil? spec) (= spec "latest")) (latest-session)
+    :else
+    (do
+      (def name (if (string/has-suffix? ".janetl" (string spec))
+                  (string spec) (string spec ".janetl")))
+      (def hit (some (fn [s]
+                       (when (or (= (s :name) name)
+                                 (string/has-prefix? (string spec) (s :name)))
+                         s))
+                     (list-sessions)))
+      (if hit (hit :path) nil))))
+
+(defn summary [path]
+  (def s (load-session path))
+  (def first-user (some |(when (= :user ($ :type)) $) (s :events)))
+  {:id (s :id)
+   :events (length (s :events))
+   :turns (length (filter |(and (= :assistant ($ :type)) (not (empty? (or ($ :content) ""))))
+                          (s :events)))
+   :preview (u/one-line (or (and first-user (first-user :content)) "") 56)
+   :mtime (or (os/stat path :modified) 0)})
 
 # ---------------------------------------------------------------------------
 # stats

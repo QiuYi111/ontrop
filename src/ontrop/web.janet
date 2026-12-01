@@ -10,6 +10,7 @@
 
 (import ./json :as json)
 (import ./util :as u)
+(import ./paths :as paths)
 (import ./agent :as agent)
 (import ./session :as session)
 (import ./evolve :as evolve)
@@ -174,7 +175,7 @@
     (when (not (empty? k)) (put new :api-key k)))
   (when-let [c (params :contextBudget)]
     (when (number? c) (put new :context-budget c)))
-  (u/ensure-dir (string u/home "/.ontrop"))
+  (u/ensure-dir (paths/config-home))
   (u/write-file (config/config-path) (string (string/format "%j" new) "\n"))
   (protect (os/execute ["/bin/chmod" "600" (config/config-path)] :p))
   # live update: no restart needed
@@ -291,7 +292,8 @@
     (and (= method "get") (= path "/api/lineage"))
     (respond-json (req :conn) 200 {:entries (evolve/lineage-list)})
 
-    (and (= method "post") (= path "/api/evolve"))
+    (and (= method "post") (= path "/api/evolve")
+         (not (((srv :ctx) :state) :no-evolve)))
     (do
       (def r (protect
               (if-let [p (params :path)]
@@ -312,7 +314,8 @@
           (respond-json (req :conn) 200 {:ok true :result (r 1)}))
         (respond-error (req :conn) 400 (r 1))))
 
-    (and (= method "post") (= path "/api/rollback"))
+    (and (= method "post") (= path "/api/rollback")
+         (not (((srv :ctx) :state) :no-evolve)))
     (do
       (def r (protect (evolve/rollback! (srv :ctx) (or (params :hash) ""))))
       (if (r 0)

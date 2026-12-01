@@ -14,6 +14,8 @@
 (import ./theme :as theme)
 (import ../plugins/core :as core)
 (import ../plugins/evolution :as evolution)
+(import ./config :as config)
+(import ./loop :as loop)
 
 (defn- sess [ctx] (ctx :session))
 
@@ -21,7 +23,7 @@
   (def dir (session/session-dir))
   (u/ensure-dir dir)
   (string dir "/" (u/uid "s_") ".janetl"))
-(defn- busy? [ctx] (ctx :state :busy))
+(defn- busy? [ctx] ((ctx :state) :busy))
 (defn- need-idle [ctx action]
   (when (busy? ctx) (error (string action " is not available while a turn is running")))
   true)
@@ -141,7 +143,8 @@
 (defn cmd-reload [ctx args]
   (need-idle ctx "/reload")
   (h/remount ctx core/plugin)
-  (h/remount ctx evolution/plugin)
+  (unless ((ctx :state) :no-evolve)
+    (h/remount ctx evolution/plugin))
   (string "reloaded core + evolution; tools: " (string/join (h/tool-names ctx) ", ")))
 
 (defn cmd-evolve [ctx args]
@@ -240,6 +243,72 @@
   (when-let [m (first args)] (put cfg :model m))
   (string "model: " (theme/accent (cfg :model)) "  provider: " (cfg :provider)))
 
+(defn- drive [ctx f]
+  (var v (resume f nil))
+  (while (= :pending (fiber/status f))
+    (set v (resume f (h/dispatch ctx (v 1) (v 2)))))
+  v)
+
+(defn cmd-diff-run [ctx args]
+  (need-idle ctx "/diff-run")
+  (def q (string/join args " "))
+  (when (empty? (string/trim q)) (error "usage: /diff-run <prompt>"))
+  (def cfg (ctx :config))
+  (theme/line (theme/dim "  running baseline (core only, no evolved plugins)…"))
+  (def base
+    (let [bh (h/make-harness)]
+      (put bh :config cfg)
+      (put bh :ui @{})
+      (put bh :state @{:steer @[] :cancelled false :started (os/time)})
+      (put bh :session (session/make-session {}))
+      (h/mount bh core/plugin)
+      (h/mount bh evolution/plugin)
+      bh))
+  (def r0 (drive base (fiber/new (fn [] (loop/loop-fn base q)))))
+  (theme/line (theme/dim "  running current harness…"))
+  (def r1 (drive ctx (fiber/new (fn [] (loop/loop-fn ctx q)))))
+  (defn stats [r bh]
+    (def u (session/usage-totals (bh :session)))
+    (string "steps " (r :steps) " · " (u :in) "/" (u :out) " tok"))
+  (string/join
+   [(string "baseline  " (stats r0 base) "\n  " (u/one-line (r0 :content) 220))
+    (string "current   " (stats r1 ctx) "\n  " (u/one-line (r1 :content) 220))]
+   "\n"))
+
+(defn cmd-sessions [ctx args]
+  (def ss (session/list-sessions))
+  (if (empty? ss)
+    (string "no sessions in " (session/session-dir))
+    (string/join
+     (map (fn [s]
+            (def r (protect (session/summary (s :path))))
+            (if (r 0)
+              (do
+                (def sum (r 1))
+                (string "  " (theme/accent (s :name))
+                        "  " (theme/dim (u/ago (s :mtime)))
+                        "  " (theme/dim (string (sum :events) " events"))
+                        "  " (sum :preview)))
+              (string "  " (s :name) "  " (u/ago (s :mtime)))))
+          (slice ss 0 (min 10 (length ss))))
+     "\n")))
+
+(defn cmd-effort [ctx args]
+  (def cfg (ctx :config))
+  (def level (first args))
+  (if level
+    (do
+      (def k (keyword level))
+      (unless (some |(= k $) @[:off :low :medium :high :max])
+        (error "effort must be off, low, medium, high or max"))
+      (put cfg :effort k)
+      (def cur (config/load-file))
+      (put cur :effort k)
+      (config/save-file cur)
+      (string "effort: " (theme/accent (string k)) "  (saved)"))
+    (string "effort: " (theme/accent (string (or (config/effective-effort cfg) :provider-default)))
+            "  max-tokens: " (config/effective-max-tokens cfg))))
+
 (defn builtins []
   @[{:name "tree" :group "time" :summary "会话树与当前分支" :run cmd-tree}
     {:name "snap" :aliases ["snapshot"] :group "time"
@@ -262,6 +331,12 @@
     {:name "ctx" :aliases ["context"] :group "context" :summary "上下文构成与预算" :run cmd-ctx}
     {:name "compact" :group "context" :summary "强制压缩上下文（模型摘要）" :run cmd-compact}
     {:name "model" :group "context" :summary "查看或切换模型" :usage "/model [name]" :run cmd-model}
+    {:name "effort" :group "context" :summary "查看或设置推理强度（off/low/medium/high/max）"
+     :usage "/effort [level]" :run cmd-effort}
+    {:name "sessions" :group "context" :summary "最近会话；用 ontrop --resume <id> 接上"
+     :run cmd-sessions}
+    {:name "diff-run" :group "evolve" :summary "同一 prompt 跑基线与当前 harness 并对比"
+     :usage "/diff-run <prompt>" :run cmd-diff-run}
     {:name "expand" :group "context" :summary "展开最近折叠的工具输出"
      :usage "/expand [n]" :run cmd-expand}
     {:name "session" :group "context" :summary "当前会话信息" :run cmd-session}
@@ -281,5 +356,8 @@
      :run (fn [ctx args] :quit)}])
 
 (defn register-builtins! [ctx]
-  (each c (builtins) (h/register-command! ctx c))
+  (def read-only? ((ctx :state) :no-evolve))
+  (each c (builtins)
+    (unless (and read-only? (some |(= (c :name) $) @["evolve" "rollback"]))
+      (h/register-command! ctx c)))
   nil)

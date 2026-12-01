@@ -11,6 +11,7 @@
 # marshal/unmarshal expects.
 
 (import ./util :as u)
+(import ./paths :as paths)
 (import ./effects :as effects)
 (import ./harness :as h)
 (import ./session :as session)
@@ -34,7 +35,7 @@
 (defn default-dir []
   (or (dyn :ontrop/snapshot-dir)
       (os/getenv "ONTROP_SNAPSHOT_DIR")
-      (string u/home "/.ontrop/snapshots")))
+      (paths/snapshots)))
 
 (defn snapshot-path [&opt tag]
   (u/ensure-dir (default-dir))
@@ -49,6 +50,10 @@
   (def path (or (opts :path) (snapshot-path (opts :tag))))
   (def saved-ui (ctx :ui))
   (unless (opts :keep-ui) (put ctx :ui nil))
+  # Commands are derived from plugins and may close over module environments;
+  # they are cheap to rebuild on restore, so they stay out of the image.
+  (def saved-commands (ctx :commands))
+  (put ctx :commands @{})
   (def payload {:version format-version
                 :created (os/time)
                 :cwd (os/cwd)
@@ -58,6 +63,7 @@
                 :session-id (u/get-in ctx [:session :id])})
   (def r (protect (marshal payload (first (registry)))))
   (put ctx :ui saved-ui)
+  (put ctx :commands saved-commands)
   (unless (r 0)
     (error (string "snapshot failed: " (r 1))))
   (u/write-file path (string (r 1)))
@@ -93,6 +99,9 @@
   (def opts (or opts @{}))
   (def ctx (payload :ctx))
   (when-let [ui (opts :ui)] (put ctx :ui ui))
+  (when (empty? (or (ctx :commands) @{}))
+    (when-let [cp (some |(when (= :commands ($ :name)) $) (h/plugin-list ctx))]
+      (protect ((cp :setup) ctx))))
   (when (opts :branch)
     (session/branch! (ctx :session)))
   (def pending (payload :pending))

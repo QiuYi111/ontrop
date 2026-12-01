@@ -230,11 +230,16 @@
             :messages messages
             :stream (not= false (cfg :stream))
             :temperature (or (opts :temperature) (cfg :temperature))
-            :max_tokens (or (opts :max-tokens) (cfg :max-tokens))}
+            :max_tokens (or (opts :max-tokens) (config/effective-max-tokens cfg))}
            (if (and tools (not (empty? tools)))
              {:tools (map tool->openai tools) :tool_choice "auto"}
              {})
            (if (not= false (cfg :stream)) {:stream_options {:include_usage true}} {})))
+  (def effort (or (opts :effort) (config/effective-effort cfg)))
+  (when (and effort (not= effort :off))
+    (def deepseek? (string/find "deepseek" (string/ascii-lower (or model ""))))
+    (put body :reasoning_effort (string (if deepseek? (if (= effort :medium) :high effort)
+                                        (if (= effort :max) :high effort)))))
   (def url (string (string/replace-all "/$" "" (cfg :base-url)) "/chat/completions"))
   (def headers {"Authorization" (string "Bearer " (cfg :api-key))})
   (def state @{:content (buffer/new 1024)
@@ -299,14 +304,33 @@
   (def model (or (opts :model) (cfg :model)))
   (def [system messages] (to-anthropic-messages (opts :messages)))
   (def tools (opts :tools))
+  (def effort (or (opts :effort) (config/effective-effort cfg)))
+  (def lower-model (string/ascii-lower (or model "")))
+  (def lower-base (string/ascii-lower (or (cfg :base-url) "")))
+  (def deepseek? (or (string/find "deepseek" lower-model)
+                     (string/find "deepseek" lower-base)))
+  (def budget (case effort :low 4096 :medium 8192 :high 16384 :max 32768 8192))
+  (def max-tokens (or (opts :max-tokens) (config/effective-max-tokens cfg)))
+  (def thinking
+    (cond
+      (nil? effort) {}
+      (= effort :off) (if deepseek? {:thinking {:type :disabled}} {})
+      deepseek? (merge {:thinking {:type :enabled}}
+                       {:output_config {:effort (string (if (= effort :medium) :high effort))}})
+      :else {:thinking {:type :enabled :budget_tokens budget :display :summarized}}))
+  (def max-tokens*
+    (if (and (not deepseek?) (not (empty? thinking)) (not= effort :off))
+      (max max-tokens (+ budget 1024))
+      max-tokens))
   (def body
     (merge {:model model
             :messages messages
-            :max_tokens (or (opts :max-tokens) (cfg :max-tokens))
+            :max_tokens max-tokens*
             :stream (not= false (cfg :stream))
             :temperature (or (opts :temperature) (cfg :temperature))}
            (if (and system (not (empty? system))) {:system system} {})
-           (if (and tools (not (empty? tools))) {:tools (map tool->anthropic tools)} {})))
+           (if (and tools (not (empty? tools))) {:tools (map tool->anthropic tools)} {})
+           thinking))
   (def base (string/replace-all "/$" "" (cfg :base-url)))
   (def url (string base "/v1/messages"))
   (def headers @{"x-api-key" (cfg :api-key)
@@ -353,7 +377,8 @@
                 (when-let [cb (opts :on-delta)] (cb t)))
               "thinking_delta"
               (when-let [t (delta "thinking")]
-                (buffer/push-string (state :thinking) t))
+                (buffer/push-string (state :thinking) t)
+                (when-let [cb (opts :on-thinking)] (cb t)))
               "input_json_delta"
               (when-let [cur (get (state :calls) idx)]
                 (when-let [p (delta "partial_json")]

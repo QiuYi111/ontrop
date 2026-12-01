@@ -4,27 +4,29 @@
 # substrate as plugins, sessions and lineage records.
 
 (import ./util :as u)
-
-(def home-dir (string u/home "/.ontrop"))
+(import ./paths :as paths)
 
 (defn defaults []
   {:provider :openai
    :model "gpt-4.1-mini"
    :base-url "https://api.openai.com/v1"
    :api-key nil
-   :max-tokens 4096
+   :max-tokens nil
+   :effort nil
    :temperature 0.2
    :stream true
    :timeout 300
    :context-budget 48000
    :compact-keep 8
    :tool-output-limit 40000
+   :rlm true
+   :rlm-budget 100000
    :max-steps 64
    :color true
    :transport :curl})
 
 (defn config-path []
-  (or (dyn :ontrop/config) (string home-dir "/config.janet")))
+  (or (dyn :ontrop/config) (paths/config-file)))
 
 (defn load-file [&opt path]
   (def p (or path (config-path)))
@@ -80,6 +82,35 @@
   (def p (or (cfg :provider)
              (if (string/find "anthropic" (or (cfg :base-url) "")) :anthropic :openai)))
   (if (keyword? p) p (keyword p)))
+
+(defn- model-lower [cfg]
+  (string/ascii-lower (or (cfg :model) "")))
+
+(defn auto-max-tokens
+  "Output cap by endpoint family. Reasoning models on the OpenCode gateway
+  allow hundreds of thousands of output tokens; 8k silently truncates them."
+  [cfg]
+  (def model (model-lower cfg))
+  (def base (string/ascii-lower (or (cfg :base-url) "")))
+  (cond
+    (string/find "deepseek" model) 262144
+    (string/find "claude" model) 64000
+    (string/find "opencode" base) 131072
+    (or (string/find "127.0.0.1" base) (string/find "localhost" base)) 8192
+    (= (provider-name cfg) :anthropic) 32000
+    :else 32768))
+
+(defn effective-max-tokens [cfg]
+  (or (cfg :max-tokens) (auto-max-tokens cfg)))
+
+(defn auto-effort [cfg]
+  (when (string/find "deepseek" (model-lower cfg)) :high))
+
+(defn effective-effort [cfg]
+  (def e (or (cfg :effort) (auto-effort cfg)))
+  (when e
+    (def k (if (keyword? e) e (keyword e)))
+    (if (some |(= k $) @[:off :low :medium :high :max]) k nil)))
 
 (defn require-key [cfg]
   (def p (provider-name cfg))
