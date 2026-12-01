@@ -45,7 +45,8 @@ esac
 
 resolve_latest() {
   # API first: the /releases/latest redirect can be cached by a CDN for minutes
-  tag=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
+  tag=$(curl -fsSL -H 'Cache-Control: no-cache' \
+          "https://api.github.com/repos/$REPO/releases/latest?cb=$(date +%s)" 2>/dev/null \
         | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
         | head -n 1)
   case "$tag" in
@@ -53,7 +54,7 @@ resolve_latest() {
   esac
   # fallback: GET + redirect (no API rate limit)
   tag=$(curl -fsSL -o /dev/null -w '%{url_effective}' \
-          "https://github.com/$REPO/releases/latest" 2>/dev/null \
+          "https://github.com/$REPO/releases/latest?cb=$(date +%s)" 2>/dev/null \
         | sed -n 's#.*/tag/##p')
   case "$tag" in
     v[0-9]*) printf '%s\n' "$tag"; return 0 ;;
