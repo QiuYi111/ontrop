@@ -29,15 +29,15 @@ if [ ! -f "$LIB" ]; then
   sed -i.bak 's|/\* #define JANET_NO_SOURCEMAPS \*/|#define JANET_NO_SOURCEMAPS|' "$SRC_DIR/src/conf/janetconf.h"
   JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
   echo "building lean libjanet..."
-  make -C "$SRC_DIR" -j"$JOBS" CFLAGS="-Os" >/dev/null
+  make -C "$SRC_DIR" -j"$JOBS" CFLAGS="-Os -mmacosx-version-min=11.0" >/dev/null
 fi
 
 touch src/main.janet   # jpm caches the image on the entry mtime
 jpm build
 
 CC="${CC:-cc}"
-"$CC" -Os -I"$SRC_DIR/src/include" -I"$SRC_DIR/src/conf" \
+"$CC" -Os -mmacosx-version-min=11.0 -I"$SRC_DIR/src/include" -I"$SRC_DIR/src/conf" \
   -c build/ontrop.c -o build/ontrop.o
-"$CC" build/ontrop.o "$LIB" -lm -lpthread -ldl -o build/ontrop
+"$CC" -mmacosx-version-min=11.0 build/ontrop.o "$LIB" -lm -lpthread -ldl -o build/ontrop
 strip -x build/ontrop 2>/dev/null || true
 printf 'built %s (%s bytes)\n' "build/ontrop" "$(wc -c < build/ontrop | tr -d ' ')"

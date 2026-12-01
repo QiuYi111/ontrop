@@ -1,6 +1,6 @@
 # ontrop
 
-**An 860 KB self-evolving coding agent written in Janet Lisp — possibly the smallest self-contained one around.**
+**An ~860 KB self-evolving coding agent written in Janet Lisp — possibly the smallest self-contained one around.**
 
 > *Ordinary agents use tools to finish tasks. `ontrop` treats itself as rollbackable data.*
 
@@ -26,7 +26,7 @@ In **Janet** (a modern, embeddable Lisp), all of that engineering scaffolding co
 
 | | Claude Code / OpenCode | Pi | DSH (Cordis) | **ontrop** |
 | :--- | :--- | :--- | :--- | :--- |
-| **Footprint** | ~200 MB+ runtime | ~150 MB (Node/Bun) | Node/TS + build chain | **860,488 B single binary** (~5.6k LOC)¹ |
+| **Footprint** | ~200 MB+ runtime | ~150 MB (Node/Bun) | Node/TS + build chain | **~860 KB single binary** (~5.6k LOC)¹ |
 | **Interface** | Full-screen TUI | Full-screen TUI | Web / CLI | **Live Streaming REPL** (zero terminal hijack) |
 | **Codemode Sandbox** | External / container | Embedded QuickJS | External | **Native `make-env` capability domain** |
 | **Plugin Kernel** | Built-in / hooks | Extensions | Cordis IoC container | **Plain prototype table + LIFO undo stack** |
@@ -77,7 +77,7 @@ Build the single binary (no prebuilt artifact is checked in):
 # requires janet + jpm (brew install janet) and a C compiler;
 # the first build downloads Janet 1.43.1 and compiles a lean static libjanet
 make build
-# -> build/ontrop   860,488 bytes
+# -> build/ontrop   (~860 KB)
 
 ./build/ontrop --version
 ```
@@ -114,7 +114,7 @@ Run modes: **Streaming REPL** (default) · **Print / Unix pipe (`-p`)** · **JSO
 - **Admission is replay, not online learning.** Candidates are gated by fixed scenarios with a mock model. That proves "no deterministic regression", not "better with a real model".
 - **The web console is localhost-only and unauthenticated.** Don't expose it with `--host 0.0.0.0`.
 
-¹ The 860 KB figure excludes the OS-provided TLS stack: Janet has no TLS module, so HTTPS is delegated to a system `curl` child process. Comparisons with binaries that statically bundle TLS should say so.
+¹ The ~860 KB figure excludes the OS-provided TLS stack: Janet has no TLS module, so HTTPS is delegated to a system `curl` child process. Comparisons with binaries that statically bundle TLS should say so.
 
 ## Name
 
