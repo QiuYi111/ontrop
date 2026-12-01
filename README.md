@@ -2,8 +2,9 @@
 
 **A sub-1 MB, live-hackable Janet Lisp agent harness with reversible runtime state.**
 
-A single binary (~900 KB for macOS arm64) plus the system `curl` for
-HTTPS. No Node, no Bun, no QuickJS, no runtime build step. The embedded web
+A single binary (~900 KB / 912,080 B for macOS arm64) plus the system `curl` for
+HTTPS. The **binary** stays under 1 MB; release archives and the npm package also
+carry `src/` (~350 KB uncompressed), so the downloadable packages are larger. No Node, no Bun, no QuickJS, no runtime build step. The embedded web
 console is a single file; the REPL keeps your native terminal scrollback,
 selection and `tmux`.
 
