@@ -114,7 +114,7 @@ Run modes: **Streaming REPL** (default) · **Print / Unix pipe (`-p`)** · **JSO
 - **Admission is replay, not online learning.** Candidates are gated by fixed scenarios with a mock model. That proves "no deterministic regression", not "better with a real model".
 - **The web console is localhost-only and unauthenticated.** Don't expose it with `--host 0.0.0.0`.
 
-¹ The 860 KB figure excludes the OS-provided TLS stack: Janet has no TLS module, so HTTPS is delegated to a system `curl` child process. Comparisons with binaries that statically bundle TLS should say so. Full audit: [docs/AUDIT.md](docs/AUDIT.md).
+¹ The 860 KB figure excludes the OS-provided TLS stack: Janet has no TLS module, so HTTPS is delegated to a system `curl` child process. Comparisons with binaries that statically bundle TLS should say so.
 
 ## Name
 
