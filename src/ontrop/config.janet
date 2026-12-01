@@ -62,6 +62,8 @@
   (when-let [k (env-get @["DEEPSEEK_API_KEY"])]
     (put cfg :api-key k)
     (when (nil? (cfg :base-url)) (put cfg :base-url "https://api.deepseek.com/v1")))
+  (when (env-get @["ONTROP_IPV4"]) (put cfg :ipv4 true))
+  (when (env-get @["ONTROP_NO_PROXY"]) (put cfg :no-proxy true))
   (when-let [k (env-get @["OPENROUTER_API_KEY"])]
     (put cfg :api-key k)
     (when (nil? (cfg :base-url)) (put cfg :base-url "https://openrouter.ai/api/v1")))

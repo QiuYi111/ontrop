@@ -15,7 +15,7 @@
 (import ./ontrop/setup :as setup)
 (import ./ontrop/term :as term)
 
-(def VERSION "0.3.3")
+(def VERSION "0.3.4")
 
 (def usage-text
   (string/join
@@ -33,7 +33,9 @@
      "      --model <name>"
      "      --base-url <url>"
      "      --api-key <key>
-      --effort <level>   off | low | medium | high | max"
+      --effort <level>   off | low | medium | high | max
+      --ipv4             force curl to use IPv4 (flaky IPv6 routes)
+      --no-proxy         bypass HTTP(S) proxies for the gateway"
      "      --script <file>    mock provider response script (Janet array)"
      ""
      "agent"
@@ -88,6 +90,8 @@
       (= a "--base-url") (put (o :overrides) :base-url (next-arg))
       (= a "--api-key") (put (o :overrides) :api-key (next-arg))
       (= a "--effort") (put (o :overrides) :effort (keyword (next-arg)))
+      (= a "--ipv4") (put (o :overrides) :ipv4 true)
+      (= a "--no-proxy") (put (o :overrides) :no-proxy true)
       (= a "--resume")
       (do
         (def nxt (get argv (inc i)))

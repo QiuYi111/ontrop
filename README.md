@@ -158,7 +158,15 @@ ontrop --effort high  # off | low | medium | high | max
 
 Or export `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `DEEPSEEK_API_KEY` /
 `OPENROUTER_API_KEY`; `OPENAI_BASE_URL` points at Ollama, vLLM or any
-OpenAI-compatible gateway. DeepSeek on the OpenCode gateway defaults to a
+OpenAI-compatible gateway.
+
+If a gateway is flaky over IPv6 or a local proxy interferes, force the
+transport:
+
+```bash
+ontrop --ipv4 -p "hello"
+ontrop --no-proxy -p "hello"
+``` DeepSeek on the OpenCode gateway defaults to a
 262,144-token output cap and `output_config.effort`.
 
 ### Sessions and resume

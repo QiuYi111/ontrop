@@ -62,8 +62,10 @@
   (when (> (length s) 0) (on-line s)))
 
 (defn- curl-args [cfg headers body-file url]
-  (def args @["curl" "-sS" "-N" "--max-time" (string (or (cfg :timeout) 300))
-              "-X" "POST"
+  (def args @["curl" "-sS" "-N" "--max-time" (string (or (cfg :timeout) 300))])
+  (when (cfg :ipv4) (array/push args "-4"))
+  (when (cfg :no-proxy) (array/push args "--noproxy" "*"))
+  (array/concat args @["-X" "POST"
               "-H" "Accept: text/event-stream"
               "-H" "Content-Type: application/json"])
   (eachp [k v] headers
