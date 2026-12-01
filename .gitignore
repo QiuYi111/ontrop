@@ -4,3 +4,4 @@ build/
 *.janetl
 .DS_Store
 dist/
+launch/

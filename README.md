@@ -213,8 +213,8 @@ plugin, `/evolve`, `/rollback` and the web evolve endpoints are not mounted.
 
 | Metric | Value |
 | --- | --- |
-| `ontrop --version` cold start (median of 30) | **7 ms** |
-| first REPL prompt (pty, median of 5) | **48 ms** |
+| `ontrop --version` cold start (median of 30) | **~6 ms** |
+| first REPL prompt (pty, median of 5) | **~42 ms** |
 | idle REPL RSS | **5.4 MB** |
 | one mock turn peak RSS | **5.7 MB** |
 | arm64 binary | **895,568 B** |
