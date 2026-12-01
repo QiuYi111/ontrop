@@ -52,7 +52,7 @@
     (def tools (session/tool-calls sess))
     (t/eq "INJECTED" ((last tools) :content))))
 
-(t/test "two restores of one snapshot are independent branches"
+(t/test "two restores of one snapshot inject different worlds"
   (fn []
     (def a (new-agent @[{:content "" :tool-calls @[{:id "c1" :name "bash"
                                                      :arguments @{:command "echo x"}}]}
@@ -66,8 +66,17 @@
                                                :path))))})
     (def p1 (snap/load (snap-file :path)))
     (def p2 (snap/load (snap-file :path)))
-    (t/ok (not= (p1 :ctx) (p2 :ctx)) "contexts are separate objects")
-    (t/eq (session/tool-calls (p1 :ctx)) (session/tool-calls (p2 :ctx)))))
+    (def r1 (snap/resume p1 {:value {:content "BRANCH-A" :is-error false} :branch true}))
+    (def r2 (snap/resume p2 {:value {:content "BRANCH-B" :is-error false} :branch true}))
+    (t/eq "common" (r1 :content))
+    (t/eq "common" (r2 :content))
+    (def s1 (p1 :ctx))
+    (def s2 (p2 :ctx))
+    (t/ok (not= s1 s2) "contexts are separate objects")
+    (t/eq "BRANCH-A" ((last (session/tool-calls (s1 :session))) :content))
+    (t/eq "BRANCH-B" ((last (session/tool-calls (s2 :session))) :content))
+    (t/not-ok (string/find "BRANCH-B" (string (string/format "%j" (session/tool-calls (s1 :session))))))
+    (t/not-ok (string/find "BRANCH-A" (string (string/format "%j" (session/tool-calls (s2 :session))))))))
 
 (t/test "snapshot describe reports metadata"
   (fn []

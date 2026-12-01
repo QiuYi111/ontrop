@@ -209,6 +209,18 @@ plugin, `/evolve`, `/rollback` and the web evolve endpoints are not mounted.
 | Terminal, line editing | UTF-8 width, history, menu | `src/ontrop/term.janet`, `src/ontrop/line.janet` |
 | XDG paths | config/data dirs | `src/ontrop/paths.janet` |
 
+### Measured (macOS 26 arm64, 0.3.3, mock provider)
+
+| Metric | Value |
+| --- | --- |
+| `ontrop --version` cold start (median of 30) | **7 ms** |
+| first REPL prompt (pty, median of 5) | **48 ms** |
+| idle REPL RSS | **5.4 MB** |
+| one mock turn peak RSS | **5.7 MB** |
+| arm64 binary | **895,568 B** |
+
+`python3 tools/bench.py` reproduces these; no network or API key involved.
+
 The release binary statically links a lean `libjanet.a` (no core docstrings or
 source maps, `-Os`) and dynamically links only `libSystem` / libc. Tests:
 `janet tests/run.janet` (18 suites). CI runs the build, the suite and a
