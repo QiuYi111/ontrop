@@ -58,15 +58,21 @@
   (when-let [k (env-get @["ANTHROPIC_API_KEY"])]
     (put cfg :api-key k)
     (when (nil? (cfg :provider)) (put cfg :provider :anthropic))
-    (when (nil? (cfg :base-url)) (put cfg :base-url "https://api.anthropic.com")))
+    (when (nil? (cfg :base-url))
+      (put cfg :base-url "https://api.anthropic.com")
+      (put cfg :base-implied true)))
   (when-let [k (env-get @["DEEPSEEK_API_KEY"])]
     (put cfg :api-key k)
-    (when (nil? (cfg :base-url)) (put cfg :base-url "https://api.deepseek.com/v1")))
+    (when (nil? (cfg :base-url))
+      (put cfg :base-url "https://api.deepseek.com/v1")
+      (put cfg :base-implied true)))
   (when (env-get @["ONTROP_IPV4"]) (put cfg :ipv4 true))
   (when (env-get @["ONTROP_NO_PROXY"]) (put cfg :no-proxy true))
   (when-let [k (env-get @["OPENROUTER_API_KEY"])]
     (put cfg :api-key k)
-    (when (nil? (cfg :base-url)) (put cfg :base-url "https://openrouter.ai/api/v1")))
+    (when (nil? (cfg :base-url))
+      (put cfg :base-url "https://openrouter.ai/api/v1")
+      (put cfg :base-implied true)))
   cfg)
 
 (defn merge-config [& tables]
@@ -78,7 +84,15 @@
   out)
 
 (defn resolve [&opt overrides]
-  (merge-config (defaults) (load-file) (from-env) overrides))
+  (def file (load-file))
+  (def env (from-env))
+  (def out (merge-config (defaults) file env overrides))
+  # A provider key implies a base URL only when neither the file nor an
+  # explicit ONTROP_BASE_URL chose one. Otherwise setting DEEPSEEK_API_KEY
+  # would silently redirect a custom gateway to api.deepseek.com.
+  (when (and (env :base-implied) (file :base-url))
+    (put out :base-url (file :base-url)))
+  out)
 
 (defn provider-name [cfg]
   (def p (or (cfg :provider)

@@ -21,7 +21,7 @@
   (fn []
     (def v (run-cli @["--version"]))
     (t/eq 0 (v :code))
-    (t/ok (string/find "ontrop 0.3.4" (v :out)))
+    (t/ok (string/find "ontrop 0.3.5" (v :out)))
     (def h (run-cli @["--help"]))
     (t/eq 0 (h :code))
     (t/ok (string/find "usage: ontrop" (h :out)))
