@@ -60,15 +60,14 @@ resolve_latest() {
   esac
   return 1
 }
-}
 
 if [ -z "$VERSION" ]; then
-  VERSION=$(resolve_latest) || die "could not resolve the latest release; set ONTROP_VERSION=v0.2.0"
+  VERSION=$(resolve_latest) || die "could not resolve the latest release; set ONTROP_VERSION=v0.2.2"
 fi
 case "$VERSION" in
   v[0-9]*) ;;
   [0-9]*) VERSION="v$VERSION" ;;
-  *) die "invalid version: $VERSION (expected v0.2.0 or 0.2.0)" ;;
+  *) die "invalid version: $VERSION (expected v0.2.2 or 0.2.2)" ;;
 esac
 VER=${VERSION#v}
 ASSET="ontrop-$VER-macos-$ARCH.tar.gz"
