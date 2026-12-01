@@ -7,8 +7,10 @@
 #   --prefix DIR        install into DIR/bin (default: ~/.local/bin)
 #   --version TAG       install a specific release tag (default: latest)
 #   --no-modify-path    never edit shell rc files
+#   --mirror MODE       auto | jsdelivr | github (default: auto)
 #
-# Environment equivalents: ONTROP_PREFIX, ONTROP_VERSION, ONTROP_MODIFY_PATH=0
+# Environment equivalents: ONTROP_PREFIX, ONTROP_VERSION, ONTROP_MODIFY_PATH=0,
+# ONTROP_MIRROR
 set -eu
 
 REPO="QiuYi111/ontrop"
@@ -16,6 +18,7 @@ BIN="ontrop"
 PREFIX="${ONTROP_PREFIX:-$HOME/.local}"
 VERSION="${ONTROP_VERSION:-}"
 MODIFY_PATH="${ONTROP_MODIFY_PATH:-1}"
+MIRROR="${ONTROP_MIRROR:-auto}"
 TMP=""
 
 say() { printf '%s\n' "$*"; }
@@ -28,8 +31,9 @@ while [ $# -gt 0 ]; do
     --prefix) [ $# -ge 2 ] || die "--prefix needs a directory"; PREFIX=$2; shift 2 ;;
     --version) [ $# -ge 2 ] || die "--version needs a tag"; VERSION=$2; shift 2 ;;
     --no-modify-path) MODIFY_PATH=0; shift ;;
+    --mirror) [ $# -ge 2 ] || die "--mirror needs a mode"; MIRROR=$2; shift 2 ;;
     -h|--help)
-      say "usage: install.sh [--prefix DIR] [--version TAG] [--no-modify-path]"
+      say "usage: install.sh [--prefix DIR] [--version TAG] [--no-modify-path] [--mirror auto|jsdelivr|github]"
       exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
@@ -73,14 +77,30 @@ esac
 VER=${VERSION#v}
 ASSET="ontrop-$VER-macos-$ARCH.tar.gz"
 BASE="https://github.com/$REPO/releases/download/$VERSION"
+CDN="https://cdn.jsdelivr.net/gh/QiuYi111/ontrop-dist@$VERSION"
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/ontrop-install.XXXXXX") || die "cannot create a temp directory"
-say "downloading ontrop $VER ($ARCH)..."
-curl -fsSL "$BASE/$ASSET" -o "$TMP/$ASSET" || die "download failed: $BASE/$ASSET"
-curl -fsSL "$BASE/SHA256SUMS" -o "$TMP/SHA256SUMS" || die "could not download SHA256SUMS"
 
-( cd "$TMP" && grep " $ASSET\$" SHA256SUMS | shasum -a 256 -c - >/dev/null ) \
-  || die "checksum verification failed"
+download_from() {
+  base=$1
+  label=$2
+  say "downloading ontrop $VER ($ARCH, $label)..."
+  rm -f "$TMP/$ASSET" "$TMP/SHA256SUMS"
+  curl -fsSL --max-time 90 "$base/$ASSET" -o "$TMP/$ASSET" || return 1
+  curl -fsSL --max-time 30 "$base/SHA256SUMS" -o "$TMP/SHA256SUMS" || return 1
+  ( cd "$TMP" && grep " $ASSET\$" SHA256SUMS | shasum -a 256 -c - >/dev/null ) || return 1
+  return 0
+}
+
+case "$MIRROR" in
+  github) download_from "$BASE" github || die "download failed: $BASE/$ASSET" ;;
+  jsdelivr) download_from "$CDN" jsdelivr || die "download failed: $CDN/$ASSET" ;;
+  auto)
+    download_from "$CDN" jsdelivr || download_from "$BASE" github \
+      || die "download failed from both jsDelivr and GitHub"
+    ;;
+  *) die "unknown mirror: $MIRROR (use auto, jsdelivr or github)" ;;
+esac
 
 tar -xzf "$TMP/$ASSET" -C "$TMP"
 SRC="$TMP/ontrop-$VER-macos-$ARCH/$BIN"

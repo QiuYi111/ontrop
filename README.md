@@ -175,10 +175,22 @@ ontrop sessions              # from the shell
 
 ### Install (macOS release)
 
+Homebrew (binary served through jsDelivr):
+
+```bash
+brew install QiuYi111/tap/ontrop
+```
+
+Or the one-liner (jsDelivr first, GitHub Releases as fallback):
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/QiuYi111/ontrop/main/install.sh | sh
 ontrop
 ```
+
+Force a mirror with `--mirror github` or `--mirror jsdelivr`. The npm tarball
+with both macOS binaries is assembled by `./tools/build-npm.sh`; it is not on
+the npm registry yet.
 
 ### Read-only mode
 
