@@ -73,6 +73,31 @@
 (defn history [sess &opt id]
   (chain sess id))
 
+(defn meta-value
+  "Last value for a :meta key, or nil."
+  [sess key]
+  (var v nil)
+  (each ev (sess :events)
+    (when (and (= :meta (ev :type)) (= key (ev :key)))
+      (set v (ev :value))))
+  v)
+
+(defn derive-title
+  "A compact one-line session title from the first user prompt."
+  [text]
+  (def t (string/trim (u/one-line (string text) 48)))
+  (if (empty? t) "untitled" t))
+
+(defn title [sess]
+  (or (meta-value sess :title)
+      (do
+        (def first-user (some |(when (= :user ($ :type)) $) (sess :events)))
+        (when first-user (derive-title (or (first-user :content) ""))))))
+
+(defn set-title! [sess title]
+  (append! sess :meta {:key :title :value (string title)})
+  (string title))
+
 (defn messages
   "Build the provider-neutral message list for the head branch.
   Compaction events collapse everything they cover into one system message."
@@ -182,7 +207,12 @@
 (defn load-session [path]
   (def text (u/read-file path))
   (unless text (error (string "no such session file " path)))
-  (def sess (make-session {:file path}))
+  (def name (last (string/split "/" path)))
+  (def sid
+    (if (string/has-suffix? ".janetl" name)
+      (string/slice name 0 (- (length name) 7))
+      (u/uid "s_")))
+  (def sess (make-session {:file path :id sid}))
   (each line (u/lines text)
     (unless (empty? (u/one-line line))
       (def r (protect (parse line)))
@@ -230,12 +260,25 @@
                                  (string/has-prefix? (string spec) (s :name)))
                          s))
                      (list-sessions)))
-      (if hit (hit :path) nil))))
+      (if hit
+        (hit :path)
+        (do
+          (def by-title
+            (some (fn [s]
+                    (def r (protect (load-session (s :path))))
+                    (when r
+                      (def t (or (title (r 1)) ""))
+                      (when (or (= (string spec) t)
+                                (string/has-prefix? (string spec) t))
+                        s)))
+                  (list-sessions)))
+          (if by-title (by-title :path) nil))))))
 
 (defn summary [path]
   (def s (load-session path))
   (def first-user (some |(when (= :user ($ :type)) $) (s :events)))
   {:id (s :id)
+   :title (or (title s) (derive-title (or (and first-user (first-user :content)) "")))
    :events (length (s :events))
    :turns (length (filter |(and (= :assistant ($ :type)) (not (empty? (or ($ :content) ""))))
                           (s :events)))

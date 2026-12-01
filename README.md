@@ -2,7 +2,7 @@
 
 **A sub-1 MB, live-hackable Janet Lisp agent harness with reversible runtime state.**
 
-A single binary (~895 KB for macOS arm64) plus the system `curl` for
+A single binary (~900 KB for macOS arm64) plus the system `curl` for
 HTTPS. No Node, no Bun, no QuickJS, no runtime build step. The embedded web
 console is a single file; the REPL keeps your native terminal scrollback,
 selection and `tmux`.
@@ -130,7 +130,7 @@ researcher's part. The substrate makes the experiment auditable.
 # requirements: janet + jpm, a C compiler, curl/tar for the first build
 make build
 # first run downloads Janet 1.43.1 and builds a lean static libjanet
-# -> build/ontrop (~895 KB)
+# -> build/ontrop (~900 KB)
 ```
 
 `jpm build` is the development path and links the system Janet (~1.04 MB).
@@ -176,10 +176,22 @@ the thread:
 
 ```bash
 ontrop --resume              # latest session
-ontrop --resume <id|prefix|path>
+ontrop --resume <id|title|prefix|path>
 ontrop sessions              # from the shell
-/sessions                    # inside the REPL
 ```
+
+Inside the REPL:
+
+```text
+/sessions                    # titles, ids, age, event counts
+/resume                      # switch to the most recent other session
+/resume <id|title|path>      # switch to a specific one
+/rename <title>              # rename the current session
+```
+
+Sessions are titled automatically from the first user prompt (for example
+`fix the login redirect`), so `/sessions` and `ontrop sessions` are readable
+without remembering `s_...` ids.
 
 ### Install (macOS release)
 

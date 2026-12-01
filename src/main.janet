@@ -15,7 +15,7 @@
 (import ./ontrop/setup :as setup)
 (import ./ontrop/term :as term)
 
-(def VERSION "0.3.6")
+(def VERSION "0.3.8")
 
 (def usage-text
   (string/join
@@ -382,7 +382,11 @@
   (if (empty? ss)
     (print "no sessions in " (session/session-dir))
     (each s ss
-      (print (string "  " (s :name) "  " (u/ago (s :mtime)))))))
+      (def r (protect (session/summary (s :path))))
+      (if r
+        (print (string "  " ((r 1) :title) "  " (s :name) "  " (u/ago (s :mtime))
+                       "  " ((r 1) :events) " events"))
+        (print (string "  " (s :name) "  " (u/ago (s :mtime))))))))
 
 (defn cmd-tree [args]
   (def path (first args))

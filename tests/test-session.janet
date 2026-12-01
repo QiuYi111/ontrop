@@ -130,4 +130,12 @@
     (t/eq nil (s/resolve-session "s_nope"))
     (os/execute ["/bin/rm" "-rf" d] :p)))
 
+(t/test "title derives from the first user prompt and can be renamed"
+  (fn []
+    (def s (s/make-session {}))
+    (s/append! s :user {:content "Fix the login bug\nTrace the redirect"})
+    (t/eq "Fix the login bug Trace the redirect" (s/title s))
+    (s/set-title! s "Login redirect")
+    (t/eq "Login redirect" (s/title s))))
+
 (t/run "session")

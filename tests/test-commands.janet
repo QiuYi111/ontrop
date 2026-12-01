@@ -2,6 +2,7 @@
 (import ../src/ontrop/agent :as agent)
 (import ../src/ontrop/harness :as h)
 (import ../src/ontrop/ui :as ui)
+(import ../src/ontrop/session :as session)
 (import ../src/ontrop/theme :as theme)
 
 (theme/init! {:color false})
@@ -68,6 +69,24 @@
     (def ctx (a :ctx))
     (run ctx "steer" @["read" "the" "docs"])
     (t/eq @["read the docs"] ((ctx :state) :steer))))
+
+(t/test "resume switches the live session and rename retitles it"
+  (fn []
+    (def path (string "/tmp/s_old-" (os/time) ".janetl"))
+    (def old (session/make-session {:file path}))
+    (session/append! old :user {:content "old task"})
+    (session/save-session old)
+    (def a (new-agent))
+    (def ctx (a :ctx))
+    (def r (run ctx "resume" @[path]))
+    (t/ok (string/find "old task" r))
+    (t/eq path ((ctx :session) :file))
+    (t/eq (string/slice (last (string/split "/" path)) 0 (- (length (last (string/split "/" path))) 7)) ((ctx :session) :id))
+    (t/eq "old task" (session/title (ctx :session)))
+    (def r2 (run ctx "rename" @["Renamed"]))
+    (t/ok (string/find "Renamed" r2))
+    (t/eq "Renamed" (session/title (ctx :session)))
+    (os/execute ["/bin/rm" "-f" path] :p)))
 
 (t/test "quit returns the sentinel"
   (fn []
