@@ -69,6 +69,35 @@
                       ['cwd (os/cwd)]
                       ['describe h/describe]]
     (put base name @{:value value}))
+  # Imported modules are lexical aliases at compile time; a compiled image
+  # does not keep `h/describe` style symbols in curenv. Bind the useful public
+  # members explicitly so the live listener works in the release binary too.
+  (each [name value]
+    [['h/describe h/describe] ['h/tool-names h/tool-names] ['h/tool h/tool]
+     ['h/plugin-list h/plugin-list]
+     ['h/service h/service] ['h/state-get h/state-get] ['h/state-set h/state-set]
+     ['h/handled? h/handled?] ['h/dispatch h/dispatch] ['h/command h/command]
+     ['h/commands h/commands] ['h/loaded? h/loaded?]
+     ['u/get-in u/get-in] ['u/one-line u/one-line] ['u/truncate u/truncate]
+     ['u/uid u/uid] ['u/home u/home] ['u/sh-quote u/sh-quote]
+     ['u/ensure-dir u/ensure-dir] ['u/read-file u/read-file]
+     ['u/write-file u/write-file] ['u/ago u/ago] ['u/keywordize u/keywordize]
+     ['json/encode json/encode] ['json/decode json/decode] ['json/get-in json/get-in]
+     ['session/messages session/messages] ['session/tree session/tree]
+     ['session/usage-totals session/usage-totals] ['session/tool-calls session/tool-calls]
+     ['session/list-sessions session/list-sessions] ['session/latest-session session/latest-session]
+     ['session/load-session session/load-session] ['session/fork session/fork]
+     ['session/rewind session/rewind]
+     ['snap/take snap/take] ['snap/load snap/load] ['snap/resume snap/resume]
+     ['snap/list-snapshots snap/list-snapshots] ['snap/describe snap/describe]
+     ['evolve/evaluate evolve/evaluate] ['evolve/admit evolve/admit]
+     ['evolve/evolve! evolve/evolve!] ['evolve/lineage-list evolve/lineage-list]
+     ['evolve/lineage-entry evolve/lineage-entry] ['evolve/rollback! evolve/rollback!]
+     ['effects/run-fiber effects/run-fiber] ['effects/emit effects/emit]
+     ['theme/dim theme/dim] ['theme/accent theme/accent] ['theme/bold theme/bold]
+     ['theme/green theme/green] ['theme/red theme/red] ['theme/amber theme/amber]
+     ['theme/cyan theme/cyan] ['theme/purple theme/purple]]
+    (put base name @{:value value}))
   (each [sym f] (tool-bindings ctx)
     (put base sym @{:value f}))
   base)

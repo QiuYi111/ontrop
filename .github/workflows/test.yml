@@ -42,3 +42,5 @@ jobs:
           printf 'hi\n/quit\n' | ./ontrop-ci --provider mock \
             --script "$GITHUB_WORKSPACE/examples/mock-hello.janet" --no-color \
             | grep -q "ontrop"
+          printf ', (h/describe ctx)\n/quit\n' | ./ontrop-ci --provider mock --no-color \
+            | grep -q "plugins"
