@@ -115,6 +115,23 @@ say ""
 say "installed: $BINPATH"
 "$BINPATH" --version
 
+# A Homebrew or older install earlier in PATH would shadow this one.
+BREW_BIN=""
+if command -v brew >/dev/null 2>&1; then
+  BREW_BIN="$(brew --prefix 2>/dev/null)/bin/$BIN"
+fi
+for other in $(which -a "$BIN" 2>/dev/null || true); do
+  if [ "$other" != "$BINPATH" ]; then
+    say ""
+    say "note: $other is also on PATH and may shadow this install."
+    say "      remove it, or put $PREFIX/bin first in PATH."
+    break
+  fi
+done
+if [ -n "$BREW_BIN" ] && [ -x "$BREW_BIN" ] && [ "$BREW_BIN" != "$BINPATH" ]; then
+  say "note: Homebrew has $BREW_BIN; use one install method (brew install QiuYi111/tap/ontrop)."
+fi
+
 case ":$PATH:" in
   *":$PREFIX/bin:"*) ON_PATH=1 ;;
   *) ON_PATH=0 ;;

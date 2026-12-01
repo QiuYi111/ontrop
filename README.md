@@ -192,6 +192,11 @@ Force a mirror with `--mirror github` or `--mirror jsdelivr`. The npm tarball
 with both macOS binaries is assembled by `./tools/build-npm.sh`; it is not on
 the npm registry yet.
 
+Use **one** install method. The curl installer writes to `~/.local/bin`, which
+usually comes before `/opt/homebrew/bin` in `PATH`; if you later install via
+Homebrew, remove `~/.local/bin/ontrop` (or `hash -r` in the current shell) so the
+Homebrew binary is the one that runs.
+
 ### Read-only mode
 
 ```bash
