@@ -191,6 +191,23 @@
   (string "rolled back " (r :rolled-back)
           (if (r :restored) (string " -> " (r :restored)) " (disabled)")))
 
+(defn- token-counts [ctx]
+  (var h 0)
+  (eachp [_ v] (or (ctx :handlers) @{}) (+= h (length v)))
+  (var r 0)
+  (eachp [_ v] (or (ctx :registries) @{}) (+= r (length v)))
+  @{:handlers h :registries r})
+
+(defn cmd-eval-clear [ctx args]
+  (need-idle ctx "/eval-clear")
+  (def before (token-counts ctx))
+  (core/dispose! :eval/rent)
+  (def after (token-counts ctx))
+  (string "cleared eval rentals"
+          "  " (theme/dim (string "·  handlers " (before :handlers) " → " (after :handlers)
+                                 "  ·  registries " (before :registries) " → " (after :registries)))
+          "\n  " (theme/dim "mods, sessions and harness registrations are untouched")))
+
 (defn cmd-diff [ctx args]
   (def cwd (or (u/get-in ctx [:config :cwd]) (os/cwd)))
   (def out (capture (string "cd " (u/sh-quote cwd)
@@ -339,6 +356,9 @@
      :usage "/evolve <mod-file.janet> [name]" :run cmd-evolve}
     {:name "rollback" :group "evolve" :summary "回滚或禁用一个 mod"
      :usage "/rollback <mod-name>" :run cmd-rollback}
+    {:name "eval-clear" :aliases ["clear-eval"] :group "evolve"
+     :summary "撤掉 ,expr 与 eval 留下的注册（不用重启）"
+     :usage "/eval-clear" :run cmd-eval-clear}
 
     {:name "ctx" :aliases ["context"] :group "context" :summary "上下文构成与预算" :run cmd-ctx}
     {:name "compact" :group "context" :summary "强制压缩上下文（模型摘要）" :run cmd-compact}

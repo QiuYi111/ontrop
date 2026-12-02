@@ -87,34 +87,41 @@
       (def r (protect (string/format "%j" v)))
       (if (r 0) (r 1) (string (type v))))))
 
+(def rent-scope
+  "Scope that owns everything `,expr` and the `eval` tool register.
+  `/eval-clear` disposes it, so a bad interceptor can be dropped without
+  restarting ontrop. Rentals never touch disk, so a restart already clears them."
+  :eval/rent)
+
 (core/defun eval-code [ctx code]
   (sources/install-module-loader!)
   (def parsed (protect (parse-all code)))
   (if (not (parsed 0))
     {:ok false :error (string "parse error: " (parsed 1))}
-    (do
-      (def live-env
-        (or (u/get-in ctx [:state :repl/live-env])
-            (let [t @{}] (put (ctx :state) :repl/live-env t) t)))
-      (table/setproto live-env (env-for ctx))
-      (var last-val nil)
-      (var err-res nil)
-      (each form (parsed 1)
-        (when (nil? err-res)
-          (def compiled (protect (compile form live-env)))
-          (if (not (and (compiled 0) (function? (compiled 1))))
-            (set err-res
-                 {:ok false :error (string "compile error: "
-                                           (let [err (compiled 1)]
-                                             (if (and (table? err) (err :error))
-                                               (string (err :error) " (line " (err :line) ")")
-                                               err)))})
-            (do
-              (def r (protect ((compiled 1))))
-              (if (r 0)
-                (set last-val (r 1))
-                (set err-res {:ok false :error (string (r 1))}))))))
-      (or err-res {:ok true :value (describe-value last-val)}))))
+    (with-dyns [:ontrop/scope rent-scope]
+      (do
+        (def live-env
+          (or (u/get-in ctx [:state :repl/live-env])
+              (let [t @{}] (put (ctx :state) :repl/live-env t) t)))
+        (table/setproto live-env (env-for ctx))
+        (var last-val nil)
+        (var err-res nil)
+        (each form (parsed 1)
+          (when (nil? err-res)
+            (def compiled (protect (compile form live-env)))
+            (if (not (and (compiled 0) (function? (compiled 1))))
+              (set err-res
+                   {:ok false :error (string "compile error: "
+                                             (let [err (compiled 1)]
+                                               (if (and (table? err) (err :error))
+                                                 (string (err :error) " (line " (err :line) ")")
+                                                 err)))})
+              (do
+                (def r (protect ((compiled 1))))
+                (if (r 0)
+                  (set last-val (r 1))
+                  (set err-res {:ok false :error (string (r 1))}))))))
+        (or err-res {:ok true :value (describe-value last-val)})))))
 
 (defn init! [ctx]
   (put (ctx :state) :repl/live-env @{})

@@ -10,7 +10,7 @@
 # the pinned Janet source, with an explicit macOS 11.0 deployment target so the
 # release runs on Big Sur and later.
 set -eu
-VERSION="${VERSION:-0.6.0}"
+VERSION="${VERSION:-0.6.1}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD="$ROOT/.build"
 JANET_VERSION=1.43.1

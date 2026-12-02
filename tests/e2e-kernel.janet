@@ -6,6 +6,7 @@
 (import ../src/kernel/snapshot :as snap)
 (import ../src/kernel/env :as env)
 (import ../src/mods/core/session :as session)
+(import ../src/mods/core/sandbox :as sandbox)
 
 (t/test "non-LIFO dispose! does not clobber later scope overrides"
   (fn []
@@ -114,5 +115,30 @@
     (t/eq true (res :transient-stripped))
     (core/dispose! :snap-test)
     (protect (os/execute ["/bin/rm" "-rf" snap-dir] :p))))
+
+(t/test ",expr and eval rentals are disposable without restart (eval/rent)"
+  (fn []
+    (def ctx (core/make-ctx))
+    # Harness-side registrations live in their own scope and MUST survive.
+    (core/scope :s-harness
+      (core/reg/add! ctx :commands {:name "keep" :run (fn [_ _] "kept")} "keep"))
+    (def caps {"ctx" ctx})
+
+    # Rent through the exact path the agent's eval tool uses. Do NOT wrap this in
+    # with-dyns here: sandbox/eval-code must own that itself, or the guarantee
+    # silently disappears while this test keeps passing.
+    (sandbox/eval-code "(do (core/reg/add! ctx :commands {:name \"junk\" :run (fn [_ _] \"j\")} \"junk\") :ok)"
+                       {:caps caps})
+    (sandbox/eval-code "(do (core/handle ctx :probe/eff (fn [p n c] {:tag :leaked})) :ok)" {:caps caps})
+
+    (t/ok (core/reg/get ctx :commands "junk") "rented command is live")
+    (t/ok (core/handled? ctx :probe/eff) "rented handler is live")
+
+    (core/dispose! :eval/rent)
+
+    (t/eq nil (core/reg/get ctx :commands "junk") "rented command gone")
+    (t/eq false (core/handled? ctx :probe/eff) "rented handler gone")
+    (t/ok (core/reg/get ctx :commands "keep") "harness command untouched")
+    (core/dispose! :s-harness)))
 
 (t/run "e2e-kernel")

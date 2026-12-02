@@ -12,7 +12,7 @@ ontrop skips the middleman.
 ```
 
 **One single binary (`1,027,616 B`) carrying its own compressed source tree.**
-Starts in **5.1 ms**. Idles at **5.5 MB RSS**. No Node, no Python, no Docker, no build step.
+Starts in **4.5 ms**. Idles at **6.1 MB RSS**. No Node, no Python, no Docker, no build step.
 
 ```bash
 # macOS (Homebrew)
@@ -48,6 +48,8 @@ Anywhere you drop the binary, both you (`, (source "mods/core/agent-loop.janet")
 
 Every change lands as a readable file in `~/.ontrop/mods/`, can run an isolated trial test before activation, and rolls back cleanly (`/rollback <name>`, or `ontrop --safe` to boot stock).
 
+**Rented code is disposable.** Anything `,expr` or the `eval` tool registers — an interceptor, a command, a tool — belongs to a scope called `:eval/rent`. `/eval-clear` drops all of it without restarting, so a bad experiment never costs you your session. Mods, sessions and the harness itself are untouched. Rentals never touch disk, so a restart already clears them; `/eval-clear` gets you that same reset without paying for it.
+
 *Yes, it ships with layered `AGENTS.md`, `SKILL.md` routing, session trees, and the usual CLI ergonomics — the point is that **even the context compiler and skill router are live mods you can rewrite mid-session**.*
 
 ### 2. Branch the world, not just the transcript
@@ -65,7 +67,7 @@ Full-screen TUIs put the agent behind glass and break native terminal scrollback
 - **Plain text** — talk to the model, or steer it mid-turn while tools are running.
 - **`,expr`** — evaluate Janet directly inside the live harness (inspect state, wrap a function with `advice!`, test a hook, keep going).
 - **`!cmd`** — run shell commands and keep their output in shared context.
-- **`/command`** — mod-registered slash commands (`/snap`, `/restore`, `/evolve`, `/rollback`, `/mods`, `/tree`).
+- **`/command`** — mod-registered slash commands (`/snap`, `/restore`, `/evolve`, `/rollback`, `/eval-clear`, `/mods`, `/tree`).
 
 ---
 
@@ -82,15 +84,15 @@ For **harness-level RSI research**, these primitives separate **mechanism** (emb
 
 ---
 
-## Measured (0.6.0, macOS arm64)
+## Measured (0.6.1, macOS arm64)
 
 | Metric | Value |
 | :--- | :--- |
 | Single binary (with compressed `src/` inside) | **0.98 MiB** (`1,027,616 B`) |
-| Cold start (`ontrop --version`, median of 30) | **5.1 ms** |
-| First REPL prompt (PTY, median of 5) | **26.1 ms** |
-| Idle REPL memory (RSS) | **5.5 MB** |
-| Peak memory during a turn (RSS) | **10.8 MB** |
+| Cold start (`ontrop --version`, median of 30) | **4.5 ms** |
+| First REPL prompt (PTY, median of 5) | **23.1 ms** |
+| Idle REPL memory (RSS) | **6.1 MB** |
+| Peak memory during a turn (RSS) | **11.9 MB** |
 
 Reproduce locally with `python3 tools/bench.py` (offline, no API key required).
 

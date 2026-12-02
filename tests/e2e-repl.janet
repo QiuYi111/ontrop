@@ -162,7 +162,10 @@
       (if (or (not (chunk 0)) (nil? (chunk 1))) (break)
         (buffer/push-string buf (chunk 1))))
     (def rc (os/proc-wait proc))
-    (def out (string buf))
+    # Strip ANSI before matching: themed output interleaves SGR codes between
+    # fragments (e.g. "=> " and the value are separate theme calls), so plain
+    # string/find on the raw stream is a false negative.
+    (def out (driver/strip-ansi (string buf)))
     (t/eq 0 rc)
     (t/ok (string/find "Janet-native self-evolving agent" out))
     (t/ok (string/find "=> 42" out))

@@ -111,7 +111,11 @@
                                  err)))
                   result)
                 (do
-                  (def f (fiber/new cfun :ep))
+                  # fiber/new snapshots the dyn stack at creation time, so the
+                  # scope must already be bound when the fiber is made.
+                  (def pair (protect (with-dyns [:ontrop/scope :eval/rent]
+                                       @[(fiber/new cfun :ep)])))
+                  (def f (if (pair 0) ((pair 1) 0) (fiber/new cfun :ep)))
                   (def r (protect (resume f)))
                   (put result :output (string out))
                   (if (r 0)
