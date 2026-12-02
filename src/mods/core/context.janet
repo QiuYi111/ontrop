@@ -3,6 +3,7 @@
 (import ../../kernel/util :as u)
 (import ../../kernel/core :as core)
 (import ../../kernel/mods :as mods)
+(import ../../kernel/sources :as sources)
 (import ./config :as config)
 (import ./session :as session)
 
@@ -212,9 +213,16 @@
             (core/dispatch ctx :ui/info {:message (string "compacted conversation (" (u/token-estimate final-sum) " token summary)")}))
           (session/messages sess))))))
 
+(defn source-bundles-section [ctx]
+  (when-let [bs (u/get-in ctx [:config :prompt-source-bundles])]
+    (when (not (empty? bs))
+      (string "Embedded ontrop source bundles\n\n"
+              (string/join (map sources/read-bundle bs) "\n\n")))))
+
 (defn init! [ctx]
   (each [name f order layer]
     [[:identity identity-section 10 :static]
+     [:source-bundles source-bundles-section 18 :static]
      [:environment environment-section 90 :dynamic]]
     (core/reg/add! ctx :prompt/sections {:name name :fn f :order order :layer layer} name))
   (core/handle ctx :ctx/build handle-build)

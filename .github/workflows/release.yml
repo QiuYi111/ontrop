@@ -1,0 +1,59 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v[0-9]*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.6.2); defaults to github.ref_name"
+        required: false
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Resolve version
+        id: ver
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build macOS binaries (arm64, x86_64, universal)
+        run: VERSION="${{ steps.ver.outputs.version }}" sh tools/build-macos.sh
+
+      - name: Run E2E test suite
+        run: .build/janet-1.43.1/build/janet tests/run.janet
+
+      - name: Pack npm tarball
+        run: VERSION="${{ steps.ver.outputs.version }}" sh tools/build-npm.sh
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            dist/ontrop-${{ steps.ver.outputs.version }}-macos-arm64.tar.gz
+            dist/ontrop-${{ steps.ver.outputs.version }}-macos-x86_64.tar.gz
+            dist/ontrop-${{ steps.ver.outputs.version }}-macos-universal.tar.gz
+            dist/SHA256SUMS
+
+      - name: Publish to npm (OIDC Trusted Publishing or NPM_TOKEN)
+        run: |
+          if [ -n "${{ secrets.NPM_TOKEN }}" ]; then
+            printf '//registry.npmjs.org/:_authToken=%s\n' "${{ secrets.NPM_TOKEN }}" > ~/.npmrc
+          fi
+          npm publish "./dist-npm/ontrop-${{ steps.ver.outputs.version }}.tgz" --provenance --access public

@@ -451,15 +451,22 @@
                  :required @["code"]}
     :fn eval-fn}
    {:name "source"
-    :description "Inspect ontrop's own embedded source ({} lists paths, {symbol} searches all source, {path, offset, limit} reads a file)."
+    :description "Inspect ontrop's own embedded source ({} lists paths, {bundle: \"kernel|core|repl|frontends|all\"} reads a whole subsystem in 1 call, {paths: [...]} reads multiple files, {symbol} searches, {path, offset, limit} reads one file)."
     :parameters {:type "object"
-                 :properties {:path {:type "string"}
+                 :properties {:bundle {:type "string"
+                                       :enum @["kernel" "core" "repl" "frontends" "providers" "all"]}
+                              :paths {:type "array" :items {:type "string"}}
+                              :path {:type "string"}
                               :symbol {:type "string"}
                               :offset {:type "integer"}
                               :limit {:type "integer"}}
                  :required @[]}
     :fn (fn [args ctx]
           (cond
+            (and (args :bundle) (not (empty? (string (args :bundle)))))
+            (sources/read-bundle (args :bundle))
+            (and (args :paths) (not (empty? (args :paths))))
+            (sources/read-many (args :paths))
             (and (args :symbol) (not (empty? (args :symbol))))
             (sources/find (args :symbol) (args :limit))
             (and (args :path) (not (empty? (args :path))))

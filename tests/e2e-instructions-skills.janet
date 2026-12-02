@@ -297,11 +297,20 @@
          (core/dispose! :mod/no-global-inst)
          (t/ok (string/find "GLOBAL_EXTRA_RULE" (context/system-prompt ctx)))
 
-         # 6. source tool pagination
+         # 6. source tool pagination, bundle, & paths + :prompt-source-bundles
          (def src-tool ((core/reg/get ctx :tools "source") :fn))
          (def slice-out (src-tool {:path "mods/core/tools.janet" :offset 1 :limit 5} ctx))
          (t/ok (string/find "lines 1-5 of" slice-out))
-         (t/ok (< (length slice-out) 600)))))
+         (t/ok (< (length slice-out) 600))
+         (def bun-repl (src-tool {:bundle "repl"} ctx))
+         (t/ok (string/find ";; === mods/repl/commands.janet ===" bun-repl))
+         (t/ok (string/find ";; === mods/repl/live.janet ===" bun-repl))
+         (def many-out (src-tool {:paths @["kernel/core.janet" "kernel/effects.janet"]} ctx))
+         (t/ok (string/find ";; === kernel/core.janet ===" many-out))
+         (t/ok (string/find ";; === kernel/effects.janet ===" many-out))
+         (put (ctx :config) :prompt-source-bundles @["kernel"])
+         (t/ok (string/find "Embedded ontrop source bundles" ((context/compile-sections ctx) :static-text)))
+         (put (ctx :config) :prompt-source-bundles nil))))
     (os/cd old-cwd)
     (setdyn :ontrop/source-dir nil)
     (setdyn :ontrop/no-user-skills nil)

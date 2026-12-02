@@ -121,6 +121,44 @@
     (string "no source matches for " needle)
     (string/join out "\n")))
 
+(defn read-many
+  "Concatenate multiple embedded/local source files with clear path headers."
+  [paths]
+  (def chunks
+    (map (fn [p]
+           (def rel (clean p))
+           (string ";; === " rel " ===\n" (read rel)))
+         paths))
+  (string/join chunks "\n\n"))
+
+(defn bundle-paths
+  "Return topologically ordered source paths for a named bundle:
+  kernel | core | repl | frontends | providers | all."
+  [name]
+  (def k (string name))
+  (def all (list-files))
+  (case k
+    "kernel" (filter |(string/has-prefix? "kernel/" $) all)
+    "core" (filter |(string/has-prefix? "mods/core/" $) all)
+    "repl" (filter |(string/has-prefix? "mods/repl/" $) all)
+    "frontends" (filter |(string/has-prefix? "mods/frontends/" $) all)
+    "providers" (filter |(string/has-prefix? "mods/providers/" $) all)
+    "all" (do
+            (def ordered @[])
+            (each p ["main.janet"] (when (some |(= p $) all) (array/push ordered p)))
+            (each prefix ["kernel/" "mods/core/" "mods/providers/" "mods/repl/" "mods/frontends/"]
+              (each f all
+                (when (string/has-prefix? prefix f) (array/push ordered f))))
+            (each f all
+              (unless (some |(= f $) ordered) (array/push ordered f)))
+            ordered)
+    (error (string "unknown source bundle: " k " (use kernel, core, repl, frontends, providers, or all)"))))
+
+(defn read-bundle
+  "Concatenate all files in a named source bundle."
+  [name]
+  (read-many (bundle-paths name)))
+
 # ---------------------------------------------------------------------------
 # Native Janet module/loaders integration for live/embedded imports
 
