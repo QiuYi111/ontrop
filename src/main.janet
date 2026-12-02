@@ -37,7 +37,7 @@
 (import ./mods/frontends/cli :as fe-cli)
 (import ./mods/frontends/jsonrpc :as fe-json)
 
-(def VERSION "0.6.5")
+(def VERSION "0.6.6")
 
 (defn- register-kernel-modules! []
   (when (empty? sources/registered-modules)
