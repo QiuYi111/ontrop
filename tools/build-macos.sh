@@ -10,7 +10,7 @@
 # the pinned Janet source, with an explicit macOS 11.0 deployment target so the
 # release runs on Big Sur and later.
 set -eu
-VERSION="${VERSION:-0.6.8}"
+VERSION="${VERSION:-0.6.9}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD="$ROOT/.build"
 JANET_VERSION=1.43.1
@@ -61,7 +61,7 @@ for arch in arm64 x86_64; do
     -c c/entry.c -o "build/entry-$arch.o"
   "$CC" -arch "$arch" $FLAGS "build/entry-$arch.o" "build/inflate-$arch.o" "$BUILD/libjanet-$arch.a" \
     -lm -lpthread -ldl -o "build/ontrop-$arch"
-  strip -x "build/ontrop-$arch"
+  strip "build/ontrop-$arch"
 done
 
 ARM_SIZE=$(wc -c < build/ontrop-arm64 | tr -d ' ')

@@ -32,6 +32,18 @@
   (when (> (length cur) 0) (array/push out (string cur)))
   out)
 
+(def- interactive-bins
+  "|ssh|sftp|mosh|vim|nvim|vi|nano|emacs|less|more|man|top|htop|btop|tmux|screen|lazygit|tig|fzf|claude|codex|opencode|sudo|su|irb|sqlite3|psql|mysql|zsh|bash|fish|")
+
+(defn interactive-cmd? [cmd]
+  (def toks (filter |(and (not (empty? $)) (not (string/find "=" $)))
+                    (string/split " " (string/trim cmd))))
+  (def base (last (string/split "/" (get toks 0 ""))))
+  (def arg1 (get toks 1))
+  (or (truthy? (string/find (string "|" base "|") interactive-bins))
+      (and (nil? arg1) (truthy? (string/find (string "|" base "|") "|python|python3|node|janet|")))
+      (and (= base "git") (or (= arg1 "commit") (truthy? (string/find " -i" cmd)) (truthy? (string/find " -p" cmd))))))
+
 (defn run-repl [c o]
   (when (and (driver/tty?)
              (not (o :no-setup))
@@ -152,27 +164,47 @@
           (theme/line (string (theme/red "! ") (r 1))))
         (editor/render! ed*))))
 
+  (def ch (ev/chan 128))
+  (def tty? (driver/tty?))
+  (put st :tty? tty?)
+  (var inp nil)
+
   (defn shell-run [cmd &opt opts]
     (editor/erase! ed*)
     (def cwd (or (u/get-in c [:config :cwd]) (os/cwd)))
-    (def p (os/spawn ["/bin/sh" "-c" (string "cd " (u/sh-quote cwd) " && " cmd)]
-                     :p {:out :pipe :err :out}))
-    (def out @"")
-    (while true
-      (def chunk (protect (ev/read (p :out) 4096 nil 120)))
-      (if (or (not (chunk 0)) (nil? (chunk 1))) (break)
-        (buffer/push-string out (chunk 1))))
-    (def code (os/proc-wait p))
-    (def text (string out))
-    (put (c :state) :last-shell text)
-    (when (> (length text) 0)
-      (theme/write (string (theme/dim text)))
-      (unless (and opts (opts :quiet-record))
-        (def plain (driver/strip-ansi text))
-        (def clipped (u/truncate plain 4000 "\n[truncated]"))
-        (session/append! (c :session) :user
-                         {:content (string "[shell] " cmd "\n" clipped) :shell true})
-        (print-line! (theme/dim "  ↳ recorded in shared context"))))
+    (def sh-cmd (string "cd " (u/sh-quote cwd) " && " cmd))
+    (var code 0)
+    (var text "")
+    (if (and tty? (interactive-cmd? cmd))
+      (if (os/getenv "TMUX")
+        (set code (os/execute ["tmux" "split-window" "-h" "-c" cwd "/bin/sh" "-c" cmd] :p))
+        (do
+          (driver/stop-input! inp)
+          (driver/restore!)
+          (set code (os/execute ["/bin/sh" "-c"
+                                 (string "if command -v tmux >/dev/null 2>&1; then exec tmux new-session -c "
+                                         (u/sh-quote cwd) " " (u/sh-quote cmd)
+                                         "; else " sh-cmd "; fi")]
+                                :p))
+          (driver/raw!)
+          (driver/ensure-width)
+          (set inp (driver/start-input ch))))
+      (do
+        (def p (os/spawn ["/bin/sh" "-c" sh-cmd] :p {:out :pipe :err :out}))
+        (def out @"")
+        (while true
+          (def chunk (protect (ev/read (p :out) 4096 nil 120)))
+          (if (or (not (chunk 0)) (nil? (chunk 1))) (break)
+            (buffer/push-string out (chunk 1))))
+        (set code (os/proc-wait p))
+        (set text (string out))
+        (put (c :state) :last-shell text)
+        (when (> (length text) 0)
+          (theme/write (string (theme/dim text)))
+          (unless (and opts (opts :quiet-record))
+            (session/append! (c :session) :user
+                             {:content (string "[shell] " cmd "\n" (u/truncate (driver/strip-ansi text) 4000 "\n[truncated]")) :shell true})
+            (print-line! (theme/dim "  ↳ recorded in shared context"))))))
     (when (and (not= 0 code) opts (opts :show-exit))
       (theme/line (theme/red (string "  ✗ exit " code))))
     (editor/render! ed*)
@@ -234,12 +266,9 @@
     (core/dispatch c :repl/submit {:text text}))
 
   (refresh!)
-  (def ch (ev/chan 128))
-  (def tty? (driver/tty?))
-  (put st :tty? tty?)
   (theme/setup-color! {:color (and tty? (not= false (u/get-in c [:config :color] true)))})
   (when tty? (driver/raw!) (driver/ensure-width))
-  (def cat (driver/start-input ch))
+  (set inp (driver/start-input ch))
   (try
     (do
       (when (and tty? (core/handled? c :ui/banner))
@@ -279,7 +308,7 @@
   (put st :handlers nil)
   (editor/save-history! ed* (paths/history))
   (driver/restore!)
-  (protect (os/proc-kill cat true))
+  (driver/stop-input! inp)
   (when tty? (theme/line (theme/dim "bye")))
   st)
 

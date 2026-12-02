@@ -218,6 +218,7 @@
 (defn start-input [ch]
   (def proc (os/spawn ["/bin/cat"] :p {:out :pipe}))
   (def decode (make-decoder))
+  (def handle @{:proc proc :alive true})
   (ev/go (fn []
            (var running true)
            (while running
@@ -226,8 +227,15 @@
                (set running false)
                (each key (decode (r 1))
                  (ev/give ch key))))
-           (ev/give ch :eof)))
-  proc)
+           (when (handle :alive) (ev/give ch :eof))))
+  handle)
+
+(defn stop-input! [handle]
+  (when handle
+    (put handle :alive false)
+    (when-let [p (handle :proc)]
+      (protect (os/proc-kill p))
+      (protect (os/proc-wait p)))))
 
 (defn cut-ansi [s maxw &opt enabled?]
   (def out (buffer/new (length s)))

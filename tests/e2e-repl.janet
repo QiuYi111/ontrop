@@ -9,6 +9,7 @@
 (import ../src/mods/core/context :as context)
 (import ../src/mods/repl/driver :as driver)
 (import ../src/mods/repl/editor :as editor)
+(import ../src/mods/repl/repl :as repl)
 (import ../src/mods/repl/picker :as picker)
 (import ../src/mods/repl/commands :as commands)
 (import ../src/mods/repl/prompt-line :as prompt-line)
@@ -121,7 +122,10 @@
     (editor/handle! ed (pasted 0))
     (t/eq "line1\nline2" (editor/value ed))
     (t/eq @[:cmd-v] (dec "\x1b[118;9u"))
-    (t/eq @[:cmd-c] (dec "\x1b[99;9u"))))
+    (t/eq @[:cmd-c] (dec "\x1b[99;9u"))
+    (t/ok (repl/interactive-cmd? "ssh mac-mini"))
+    (t/ok (repl/interactive-cmd? "vim foo.txt"))
+    (t/not-ok (repl/interactive-cmd? "python3 -m unittest"))))
 
 (t/test "real PTY interactive REPL boots, renders prompt, evals ,expr, and quits cleanly"
   (fn []
