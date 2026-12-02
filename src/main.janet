@@ -37,7 +37,7 @@
 (import ./mods/frontends/cli :as fe-cli)
 (import ./mods/frontends/jsonrpc :as fe-json)
 
-(def VERSION "0.6.7")
+(def VERSION "0.6.8")
 
 (defmacro- register-mods! [& pairs]
   (def env (curenv))
@@ -64,16 +64,8 @@
       "kernel/env" "env/"
       "kernel/snapshot" "snap/"
       "kernel/mods" "mods/"
-      "mods/core/config" "config/"
-      "mods/core/sandbox" "sandbox/"
-      "mods/core/context" "context/"
-      "mods/core/instructions" "instructions/"
       "mods/core/skills" "skills/"
-      "mods/core/agent-loop" "agent-loop/"
-      "mods/repl/live" "live/"
-      "mods/repl/theme" "tui-theme/"
-      "mods/repl/picker" "tui-picker/"
-      "mods/repl/prompt-line" "tui-prompt/"))
+      "mods/repl/theme" "tui-theme/"))
   (sources/install-module-loader!))
 
 (def usage-text

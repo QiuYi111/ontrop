@@ -165,6 +165,9 @@
     (set (ed :cur) (length (ed :buf)))
     (set (ed :menu) nil)))
 
+(defn- normalize-paste [s]
+  (string/replace-all "\r" "\n" (string/replace-all "\r\n" "\n" s)))
+
 (defn handle! [ed key]
   (def c (ed :ctx))
   (def pk (when c (u/get-in c [:state :active-picker])))
@@ -185,8 +188,16 @@
       (if handled-custom
         handled-custom
         (cond
-          (and (table? key) (key :paste))
-          (do (insert-text! ed (string/replace-all "\r\n" "\n" (key :paste))) nil)
+          (and (dictionary? key) (key :paste))
+          (do (insert-text! ed (normalize-paste (key :paste))) nil)
+          (= key :cmd-v)
+          (do (when-let [txt (driver/clipboard-paste)]
+                (insert-text! ed (normalize-paste txt)))
+              nil)
+          (= key :cmd-c)
+          (do (when (not (empty? (ed :buf)))
+                (driver/clipboard-copy (ed :buf)))
+              nil)
           (= key :enter) :submit
           (= key :eof) :eof
           (= key :ctrl-c)

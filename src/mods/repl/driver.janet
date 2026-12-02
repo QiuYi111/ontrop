@@ -14,6 +14,20 @@
   (os/proc-wait p)
   (string out))
 
+(defn clipboard-paste []
+  (let [out (capture "pbpaste 2>/dev/null" 2)]
+    (when (not (empty? out)) out)))
+
+(defn clipboard-copy [text]
+  (when (and text (not (empty? text)))
+    (let [r (protect (os/spawn ["pbcopy"] :p {:in :pipe}))]
+      (when (r 0)
+        (def p (r 1))
+        (ev/write (p :in) text)
+        (ev/close (p :in))
+        (os/proc-wait p)
+        true))))
+
 (defn utf8-step [s i]
   (def b (in s i))
   (def n (cond
@@ -80,6 +94,17 @@
           (++ i)))
       (do (buffer/push-byte out b) (++ i))))
   (string out))
+
+(defn- decode-csi-u [esc-seq]
+  (def [cp-s mod-s] (string/split ";" esc-seq))
+  (def cp (scan-number (first (string/split ":" (or cp-s "")))))
+  (def m (max 0 (dec (or (scan-number (first (string/split ":" (or mod-s "1")))) 1))))
+  (cond
+    (nil? cp) :esc
+    (and (not= 0 (band m 8)) (or (= cp 118) (= cp 86))) :cmd-v
+    (and (not= 0 (band m 8)) (or (= cp 99) (= cp 67))) :cmd-c
+    (and (= 0 (band m 12)) (>= cp 32) (< cp 127)) (string/from-bytes cp)
+    :else :esc))
 
 (defn make-decoder []
   (var pending "")
@@ -152,6 +177,7 @@
                               (case final
                                 0x41 :up 0x42 :down 0x43 :right 0x44 :left
                                 0x48 :home 0x46 :end 0x5a :shift-tab
+                                0x75 (decode-csi-u esc-seq)
                                 0x7e (cond
                                        (= esc-seq "3") :delete
                                        (or (= esc-seq "1") (= esc-seq "7")) :home
