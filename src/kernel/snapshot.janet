@@ -62,7 +62,8 @@
                 :ctx ctx
                 :pending pending
                 :fiber fiber
-                :session-id (u/get-in ctx [:session :id])})
+                :session-id (u/get-in ctx [:session :id])
+                :session-head (u/get-in ctx [:session :head])})
   (def r (protect (marshal payload (first (registry)))))
   (eachp [k v] saved-st
     (put st k v))
@@ -84,11 +85,15 @@
 
 (core/defun resume
   "Resume a loaded snapshot. Pass :branch true to clone ctx first,
-  and :value to inject a different effect return value."
+  :live-ctx to run through an active runtime ctx, and :value to inject
+  a different effect return value."
   [loaded &opt opts]
   (def opts (or opts @{}))
   (def base (loaded :ctx))
-  (def ctx (if (opts :branch) (core/clone-ctx base) base))
+  (def ctx
+    (if-let [live (opts :live-ctx)]
+      live
+      (if (opts :branch) (core/clone-ctx base) base)))
   (def r-opts @{})
   (if (has-key? opts :value)
     (put r-opts :initial (opts :value))
@@ -102,7 +107,7 @@
   (def d (or dir (default-dir)))
   (if (os/stat d :mode)
     (map (fn [n] {:name n :path (string d "/" n) :size (u/file-size (string d "/" n))})
-         (sort (os/dir d)))
+         (sort (filter |(string/has-suffix? ".jimage" $) (os/dir d))))
     @[]))
 
 (defn describe [path]

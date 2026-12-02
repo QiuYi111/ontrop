@@ -7,7 +7,7 @@
 # Publishing needs npm auth; this script only builds and smoke-tests the
 # package locally.
 set -eu
-VERSION="${VERSION:-0.6.2}"
+VERSION="${VERSION:-0.6.3}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="$ROOT/dist-npm"
 PKG="$OUT/package"

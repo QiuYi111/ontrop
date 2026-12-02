@@ -60,9 +60,14 @@
   (def mname (normalize-name name))
   (unload-mod! mname)
   (def p (mod-path mname))
-  (when (= :file (os/stat p :mode))
-    (os/rename p (string p ".disabled")))
-  {:disabled mname})
+  (def dp
+    (when (= :file (os/stat p :mode))
+      (def target (string p ".disabled"))
+      (os/rename p target)
+      target))
+  (if dp
+    {:disabled mname :path dp}
+    {:disabled mname}))
 
 (defn- backup-mod! [mname &opt new-src]
   (def p (mod-path mname))

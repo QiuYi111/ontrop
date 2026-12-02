@@ -8,6 +8,7 @@
 (import ../core/config :as config)
 (import ../core/session :as session)
 (import ../core/context :as context)
+(import ../core/world-snap :as world-snap)
 (import ./theme :as theme)
 
 (defn- new-session-file [_ctx]
@@ -191,6 +192,16 @@
   (string "rolled back " (r :rolled-back)
           (if (r :restored) (string " -> " (r :restored)) " (disabled)")))
 
+(defn cmd-disable [ctx args]
+  (def name (first args))
+  (unless name (error "usage: /disable <mod-name>"))
+  (need-idle ctx "/disable")
+  (def r (mods/disable-mod! name))
+  (string "disabled " (r :disabled)
+          (if (r :path)
+            (string "  " (theme/dim (string "-> " (r :path))))
+            (theme/dim "  (unloaded live scope; no mod file found)"))))
+
 (defn- token-counts [ctx]
   (var h 0)
   (eachp [_ v] (or (ctx :handlers) @{}) (+= h (length v)))
@@ -266,27 +277,108 @@
   (session/tree (ctx :session)))
 
 (defn cmd-snap [ctx args]
-  (put (ctx :state) :snap-armed (or (first args) true))
-  (theme/dim "armed: the next tool call will be marshaled to ~/.ontrop/snapshots"))
+  (def tag (first args))
+  (put (ctx :state) :snap-armed (or tag true))
+  (theme/dim (string "armed"
+                     (if tag (string " [" tag "]") "")
+                     ": next tool call will snapshot Mind (Fiber) + World (git tree)")))
 
 (defn cmd-snapshots [ctx args]
   (def ss (snap/list-snapshots))
   (if (empty? ss)
     (theme/dim (string "no snapshots in " (snap/default-dir)))
-    (join (map (fn [s] (string "  " (theme/accent (s :name)) "  " (theme/dim (u/format-bytes (s :size)))))
+    (join (map (fn [s]
+                 (def w (world-snap/read-world (s :path)))
+                 (string "  " (theme/accent (s :name))
+                         "  " (theme/dim (string "mind " (u/format-bytes (s :size))
+                                                 (if (and w (w :tree))
+                                                   (string " · world " (string/slice (w :tree) 0 7))
+                                                   "")))))
                ss))))
+
+(defn- resolve-snap-path [spec]
+  (def dir (snap/default-dir))
+  (some (fn [cand] (when (= :file (os/stat cand :mode)) cand))
+        @[spec
+          (string dir "/" spec)
+          (string dir "/" spec ".jimage")]))
 
 (defn cmd-restore [ctx args]
   (need-idle ctx "/restore")
   (def spec (first args))
-  (unless spec (error "usage: /restore <snapshot-path-or-name>"))
-  (def path (if (os/stat spec :mode)
-              spec
-              (string (snap/default-dir) "/" spec)))
+  (unless spec (error "usage: /restore <snapshot-name-or-path> [redirect...]"))
+  (def path (resolve-snap-path spec))
+  (unless path (error (string "no such snapshot: " spec)))
   (def shot (snap/load path {:builtins (u/get-in ctx [:state :builtins])}))
-  (put ctx :session ((shot :ctx) :session))
-  (def res (snap/resume shot {:branch true :builtins (u/get-in ctx [:state :builtins])}))
-  (string "restored " path " -> " (u/one-line (or (res :content) "") 120)))
+
+  # 1. Restore World (git write-tree) without touching real git index or HEAD
+  (when-let [w (world-snap/restore-world! path)]
+    (theme/line (string "  " (theme/green "◈ world restored ")
+                        (theme/dim (string "tree " (string/slice (w :tree) 0 7)
+                                           " · git index & HEAD untouched")))))
+
+  # 2. Rewind active/persisted session to snapshot head so Branch A stays in /tree
+  (def snap-head (or (shot :session-head) (u/get-in shot [:ctx :session :head])))
+  (def snap-sid (or (shot :session-id) (u/get-in shot [:ctx :session :id])))
+  (def orig-file (u/get-in shot [:ctx :session :file]))
+  (cond
+    (and (= (u/get-in ctx [:session :id]) snap-sid)
+         snap-head
+         (session/get-event (ctx :session) snap-head))
+    (session/rewind (ctx :session) snap-head (string "restore " spec))
+
+    (and orig-file (= :file (os/stat orig-file :mode)))
+    (do
+      (def loaded-sess (session/load-session orig-file))
+      (put ctx :session loaded-sess)
+      (when (and snap-head (session/get-event loaded-sess snap-head))
+        (session/rewind loaded-sess snap-head (string "restore " spec))))
+
+    (put ctx :session ((shot :ctx) :session)))
+
+  # 3. Resume Mind (suspended Fiber) through live REPL UI, with optional redirect
+  (def redirect (string/trim (string/join (slice args 1) " ")))
+  (def has-redirect (not (empty? redirect)))
+  (def pend (shot :pending))
+  (theme/line (string "  " (theme/green "◈ mind resumed ")
+                      (theme/accent spec)
+                      (theme/dim (string " · fiber at " (if (tuple? pend) (string (pend 0)) ":none")
+                                         (if has-redirect " (redirected)" "")))))
+
+  (def resume-opts @{:live-ctx ctx})
+  (core/dispose! :restore/redirect-guard)
+  (when has-redirect
+    (if (and (tuple? pend) (= :tool/exec (pend 0)))
+      (do
+        (put resume-opts :value
+             {:content (string "[Time-travel redirect from user — do NOT perform the previous tool call] " redirect)
+              :is-error true})
+        (core/scope :restore/redirect-guard
+          (var pivoted false)
+          (core/intercept ctx :llm/complete
+                          (fn [payload next _c]
+                            (set pivoted true)
+                            (next payload)))
+          (core/intercept ctx :tool/exec
+                          (fn [payload next _c]
+                            (if pivoted
+                              (next payload)
+                              {:content "[Skipped sibling tool call due to user redirect]"
+                               :is-error true})))))
+      (array/push ((ctx :state) :steer) redirect)))
+
+  (def res
+    (try
+      (snap/resume shot resume-opts)
+      ([e f]
+       (core/dispose! :restore/redirect-guard)
+       (when (core/handled? ctx :ui/end-stream)
+         (core/dispatch ctx :ui/end-stream @{}))
+       (error e))))
+  (core/dispose! :restore/redirect-guard)
+  (when (core/handled? ctx :ui/end-stream)
+    (core/dispatch ctx :ui/end-stream @{}))
+  (theme/dim (string "· restored " spec " · " (or (and (table? res) (res :steps)) 0) " steps")))
 
 (defn cmd-rewind [ctx args]
   (def id (scan-number (first args)))
@@ -343,8 +435,8 @@
      :summary "下一次 effect 前 marshal 挂起中的执行态" :usage "/snap [tag]"
      :run cmd-snap}
     {:name "snapshots" :group "time" :summary "列出已保存的执行态快照" :run cmd-snapshots}
-    {:name "restore" :group "time" :summary "从执行态快照恢复并继续"
-     :usage "/restore <path-or-name>" :run cmd-restore}
+    {:name "restore" :group "time" :summary "恢复 Mind+World 快照并可带转向指令分叉"
+     :usage "/restore <name-or-path> [redirect...]" :run cmd-restore}
     {:name "rewind" :group "time" :summary "从指定事件继续（追加式回退）"
      :usage "/rewind <event-id>" :run cmd-rewind}
     {:name "fork" :group "time" :summary "在指定事件后分叉会话"
@@ -354,8 +446,10 @@
     {:name "reload" :group "evolve" :summary "热重载用户 mods" :usage "/reload [name]" :run cmd-reload}
     {:name "evolve" :group "evolve" :summary "保存并热加载一个 mod 文件"
      :usage "/evolve <mod-file.janet> [name]" :run cmd-evolve}
-    {:name "rollback" :group "evolve" :summary "回滚或禁用一个 mod"
+    {:name "rollback" :group "evolve" :summary "回退 mod 到上一个版本（无历史时禁用）"
      :usage "/rollback <mod-name>" :run cmd-rollback}
+    {:name "disable" :group "evolve" :summary "一键停用并卸载一个 mod（无需逐级回滚）"
+     :usage "/disable <mod-name>" :run cmd-disable}
     {:name "eval-clear" :aliases ["clear-eval"] :group "evolve"
      :summary "撤掉 ,expr 与 eval 留下的注册（不用重启）"
      :usage "/eval-clear" :run cmd-eval-clear}
@@ -398,6 +492,6 @@
 (defn init! [ctx]
   (def read-only? (u/get-in ctx [:state :no-evolve]))
   (each c (builtins)
-    (unless (and read-only? (some |(= (c :name) $) @["evolve" "rollback"]))
+    (unless (and read-only? (some |(= (c :name) $) @["evolve" "rollback" "disable"]))
       (reg-cmd! ctx c)))
   nil)

@@ -29,4 +29,4 @@ description: Live Janet Lisp runtime guide for inspecting state, patching built-
 ## 4. `eval` Tool & Recovery
 - `eval` tool and REPL `,expr` share `mods/*` (`mods/list`, `mods/load!`, `mods/save!`, `mods/rollback!`), `snap/*`, `source`/`sources`/`find-source`, and all mounted tools.
 - Keep mutable state in `(ctx :state)` + `on-dispose!`; emit `:ui/*` effects instead of touching terminal state directly.
-- Undo/recovery: `(revert! 'sym)`, `rollback` tool, `ontrop disable <name>`, or `ontrop --safe` (`emacs -Q`).
+- Undo/recovery: `(revert! 'sym)`, `/disable <name>` (one-shot), `/rollback <name>` / `rollback` tool (1 version back), `ontrop disable <name>`, or `ontrop --safe` (`emacs -Q`).

@@ -152,7 +152,7 @@
       :tool (string "tool " (ev :name) " " (if (ev :is-error) "ERR" "ok"))
       :compaction (string "compaction (" (length (or (ev :summary) "")) " chars)")
       :fork (string "fork <- " (ev :from) (if (ev :label) (string " " (ev :label)) ""))
-      :restore (string "rewind <- " (ev :from))
+      :restore (string "rewind <- " (ev :from) (if (ev :note) (string " · " (ev :note)) ""))
       :evolution (string "evolution " (ev :verdict) " " (ev :plugin))
       :meta (string "meta " (ev :key) "=" (u/one-line (string (ev :value)) 30))
       (string (ev :type))))

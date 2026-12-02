@@ -88,6 +88,24 @@
     (t/eq 0 (s5 :code))
     (t/ok (string/find "v2" (s5 :out)))
 
+    # 6b. REPL /disable unloads & disables a multi-version mod in one shot
+    (u/write-file mod-src-file "(add-command! ctx {:name \"hello\" :run (fn [_ _] \"v4\")})")
+    (run-cmd (string env-prefix "evolve " (u/sh-quote mod-src-file) " hello"))
+    (def s6 (run-cmd (string env-prefix "--provider mock --no-color --no-setup")
+                     "/hello\n/disable hello\n/hello\n/quit\n"))
+    (t/eq 0 (s6 :code))
+    (t/ok (string/find "v4" (s6 :out)))
+    (t/ok (string/find "disabled hello" (s6 :out)))
+    (t/ok (string/find "unknown command /hello" (s6 :out)))
+    (def s6b (run-cmd (string env-prefix "--provider mock --no-color --no-setup")
+                      "/hello\n/quit\n"))
+    (t/eq 0 (s6b :code))
+    (t/ok (string/find "unknown command /hello" (s6b :out)))
+    (def s6c (run-cmd (string env-prefix "--no-evolve --provider mock --no-color --no-setup")
+                      "/disable hello\n/quit\n"))
+    (t/eq 0 (s6c :code))
+    (t/ok (string/find "unknown command /disable" (s6c :out)))
+
     # 7. Runtime HOME (WITHOUT ONTROP_MODS_DIR) isolates to <tmp>/.ontrop/mods/
     (def home-only-prefix (string "cd " (u/sh-quote tmp)
                                   " && env -i HOME=" (u/sh-quote tmp)

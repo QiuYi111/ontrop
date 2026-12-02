@@ -20,6 +20,7 @@
 (import ./mods/core/tools :as tools)
 (import ./mods/core/agent-loop :as agent-loop)
 (import ./mods/core/auto-snap :as auto-snap)
+(import ./mods/core/world-snap :as world-snap)
 (import ./mods/core/evolve :as evolve)
 (import ./mods/repl/live :as live)
 (import ./mods/repl/driver :as tui-driver)
@@ -36,7 +37,7 @@
 (import ./mods/frontends/cli :as fe-cli)
 (import ./mods/frontends/jsonrpc :as fe-json)
 
-(def VERSION "0.6.2")
+(def VERSION "0.6.3")
 
 (defn- register-kernel-modules! []
   (when (empty? sources/registered-modules)
@@ -256,7 +257,8 @@
       [:core/skills skills/init!]
       [:core/tools tools/init!]
       [:core/agent-loop agent-loop/init!]
-      [:core/auto-snap auto-snap/init!]])
+      [:core/auto-snap auto-snap/init!]
+      [:core/world-snap world-snap/init!]])
   (unless (o :no-evolve)
     (array/push base [:core/evolve evolve/init!]))
   (case profile

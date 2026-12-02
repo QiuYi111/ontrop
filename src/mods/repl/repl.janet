@@ -76,12 +76,18 @@
 
   (defn snap-hook [cx tag payload fiber]
     (when (and ((cx :state) :snap-armed)
-               (or (= tag :tool/exec) (= tag :llm/complete)))
+               (= tag :tool/exec))
+      (def armed ((cx :state) :snap-armed))
       (put (cx :state) :snap-armed false)
-      (def r (protect (snap/take cx fiber [tag payload] {:tag (string "repl-" (os/time))})))
+      (def snap-tag (if (string? armed) armed (string "repl-" (os/time))))
+      (def r (protect (snap/take cx fiber [tag payload] {:tag snap-tag})))
       (if (r 0)
-        (write-line! (string "  " (theme/green "◈ snapshot ")
-                             (theme/dim (string ((r 1) :path)))))
+        (let [info (r 1)
+              w (info :world-tree)]
+          (write-line! (string "  " (theme/green "◈ snapshot ")
+                               (theme/accent snap-tag)
+                               "  " (theme/dim (string "mind " (u/format-bytes (info :size))
+                                                       (if w (string " · world " (string/slice w 0 7)) ""))))))
         (write-line! (string "  " (theme/red "✗ snapshot ") (r 1))))))
 
   (defn resume-path! [path]
