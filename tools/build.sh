@@ -12,8 +12,16 @@ JANET_BIN="$SRC_DIR/build/janet"
 LIB="$SRC_DIR/build/libjanet.a"
 
 case "$(uname -s)" in
-  Darwin) PLATFORM_FLAGS="-mmacosx-version-min=11.0" ;;
-  *) PLATFORM_FLAGS="" ;;
+  Darwin)
+    PLATFORM_FLAGS="-mmacosx-version-min=11.0"
+    LINK_GC="-Wl,-dead_strip"
+    STRIP_CMD="strip -x"
+    ;;
+  *)
+    PLATFORM_FLAGS="-ffunction-sections -fdata-sections"
+    LINK_GC="-Wl,--gc-sections"
+    STRIP_CMD="strip --strip-all"
+    ;;
 esac
 
 cd "$ROOT"
@@ -42,8 +50,8 @@ CC="${CC:-cc}"
   -c c/inflate.c -o build/inflate.o
 "$CC" -Os -std=c99 $PLATFORM_FLAGS -I"$SRC_DIR/src/include" -I"$SRC_DIR/src/conf" -Ibuild -Ic \
   -c c/entry.c -o build/entry.o
-"$CC" $PLATFORM_FLAGS build/entry.o build/inflate.o "$LIB" -lm -lpthread -ldl -o build/ontrop
-strip -x build/ontrop 2>/dev/null || true
+"$CC" $PLATFORM_FLAGS $LINK_GC build/entry.o build/inflate.o "$LIB" -lm -lpthread -ldl -o build/ontrop
+$STRIP_CMD build/ontrop 2>/dev/null || true
 
 SIZE=$(wc -c < build/ontrop | tr -d ' ')
 printf 'built %s (%s bytes)\n' "build/ontrop" "$SIZE"
