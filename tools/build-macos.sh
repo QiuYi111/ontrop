@@ -8,10 +8,9 @@
 #
 # Uses a lean Janet static library (no docstrings/sourcemaps, -Os) built from
 # the pinned Janet source, with an explicit macOS 11.0 deployment target so the
-# release runs on Big Sur and later. Unsigned; the release notes explain the
-# one-time quarantine removal for downloaded binaries.
+# release runs on Big Sur and later.
 set -eu
-VERSION="${VERSION:-0.4.2}"
+VERSION="${VERSION:-0.6.0}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD="$ROOT/.build"
 JANET_VERSION=1.43.1
@@ -31,10 +30,10 @@ if [ ! -d "$SRC" ]; then
   sed -i.bak 's|/\* #define JANET_NO_SOURCEMAPS \*/|#define JANET_NO_SOURCEMAPS|' "$SRC/src/conf/janetconf.h"
 fi
 
-if [ ! -f "$BUILD/libjanet-arm64.a" ]; then
-  echo "building arm64 libjanet..."
+if [ ! -f "$BUILD/libjanet-arm64.a" ] || [ ! -x "$SRC/build/janet" ]; then
+  echo "building arm64 janet + libjanet..."
   (cd "$SRC" && make clean >/dev/null && \
-     make -j"$JOBS" build/libjanet.a CFLAGS="$FLAGS" >/dev/null)
+     make -j"$JOBS" build/janet build/libjanet.a CFLAGS="$FLAGS" >/dev/null)
   cp "$SRC/build/libjanet.a" "$BUILD/libjanet-arm64.a"
 fi
 
@@ -49,18 +48,28 @@ if [ ! -f "$BUILD/libjanet-x86_64.a" ]; then
   cp "$XSRC/build/libjanet.a" "$BUILD/libjanet-x86_64.a"
 fi
 
-janet tools/embed.janet
-touch src/main.janet
-jpm build >/dev/null
+python3 tools/embed.py
+mkdir -p build
+"$SRC/build/janet" tools/make-image.janet
 
+CC="${CC:-cc}"
 for arch in arm64 x86_64; do
   echo "linking $arch..."
-  cc $FLAGS -arch "$arch" -I"$SRC/src/include" -I"$SRC/src/conf" \
-    -c build/ontrop.c -o "build/ontrop-$arch.o"
-  cc -arch "$arch" $FLAGS "build/ontrop-$arch.o" "$BUILD/libjanet-$arch.a" \
+  "$CC" -Os -std=c99 $FLAGS -arch "$arch" -I"$SRC/src/include" -I"$SRC/src/conf" -Ibuild -Ic \
+    -c c/inflate.c -o "build/inflate-$arch.o"
+  "$CC" -Os -std=c99 $FLAGS -arch "$arch" -I"$SRC/src/include" -I"$SRC/src/conf" -Ibuild -Ic \
+    -c c/entry.c -o "build/entry-$arch.o"
+  "$CC" -arch "$arch" $FLAGS "build/entry-$arch.o" "build/inflate-$arch.o" "$BUILD/libjanet-$arch.a" \
     -lm -lpthread -ldl -o "build/ontrop-$arch"
   strip -x "build/ontrop-$arch"
 done
+
+ARM_SIZE=$(wc -c < build/ontrop-arm64 | tr -d ' ')
+printf 'built build/ontrop-arm64 (%s bytes)\n' "$ARM_SIZE"
+if [ "$ARM_SIZE" -ge 1048576 ]; then
+  printf 'error: arm64 binary size %s exceeds 1 MB (1048576 bytes)\n' "$ARM_SIZE" >&2
+  exit 1
+fi
 
 lipo -create build/ontrop-arm64 build/ontrop-x86_64 -output build/ontrop
 
@@ -74,9 +83,7 @@ for variant in arm64 x86_64 universal; do
     x86_64) cp build/ontrop-x86_64 "$dir/ontrop" ;;
     universal) cp build/ontrop "$dir/ontrop" ;;
   esac
-  cp README.md LICENSE NOTICE project.janet "$dir/"
-  cp -R "$ROOT/src" "$dir/src"
-  cp -R "$ROOT/examples" "$dir/examples"
+  cp README.md LICENSE NOTICE "$dir/"
   tar -czf "dist/$(basename "$dir").tar.gz" -C dist "$(basename "$dir")"
 done
 

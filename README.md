@@ -1,316 +1,300 @@
 # ontrop
 
-**A sub-1 MB, live-hackable Janet Lisp agent harness with reversible runtime state.**
+**Emacs for AI Agents — a sub-1 MB live Janet Lisp image with `scope`/`dispose!` and Fiber time-travel.**
 
-A single binary (~900 KB / 912,080 B for macOS arm64) plus the system `curl` for
-HTTPS. The **binary** stays under 1 MB; release archives and the npm package also
-carry `src/` (~350 KB uncompressed), so the downloadable packages are larger. No Node, no Bun, no QuickJS, no runtime build step. The embedded web
-console is a single file; the REPL keeps your native terminal scrollback,
-selection and `tmux`.
+A single self-contained binary (`994,584 B`, < 1 MiB on macOS arm64) plus system
+`curl` for HTTPS. It embeds its own compressed Janet source tree and built-in
+`ontrop-evolve` skill directly inside the executable and wires them into Janet's
+native `module/loaders`. No Node, no Bun, no QuickJS, no runtime build step,
+and no external `src/` directory required.
 
 ---
 
 ## Why `ontrop`?
 
-This project is a respectful remix of two ideas: **Pi's minimalism** (a small
-tool loop, a session tree, no ceremony) and **DeepSeek Harness's no-privileged-
-kernel design** (everything is an effect; every capability is reversible).
-The experiment is a single question:
+This project fuses four ideas: **Pi's minimalism** (a small tool loop, a
+session tree, zero ceremony), **DeepSeek Harness's effect-driven
+reversibility**, **Emacs's live Lisp image** (every user grows their own
+dialect in `~/.ontrop/mods/*.janet`), and **Cordis's token-tracked
+`scope`/`dispose!`** (non-LIFO precise teardown).
 
-> If the whole harness lives inside an embeddable Lisp (Janet), how much of the
-> usual TypeScript/Node scaffolding collapses into language primitives?
+> If the whole agent harness lives inside an embeddable Lisp (Janet), how much
+> TypeScript/Node scaffolding collapses into language primitives?
 
 Four things collapse:
 
-- **A privileged kernel** becomes a plain prototype table plus LIFO undo thunks.
-- **Codemode isolation** becomes `make-env`: the compiler itself enforces the
-  capability set, no separate JS sandbox.
-- **Execution branching** goes past Pi's JSONL conversation tree: a suspended
-  Fiber (closures, stack, harness) can be `marshal`ed and resumed with a
-  different tool result.
-- **Live hot-patching** becomes S-expression evaluation with no build step and
-  an atomic remount.
+- **A 4-primitive kernel** (`src/kernel/core.janet`): `scope`/`dispose!`,
+  late-bound `defun`/`advice!`/`revert!`, `yield` effect chains, and
+  token-tracked `reg/*` registries.
+- **No DI ceremony**: core, provider, REPL, and frontend modules under
+  `src/mods/` are plain Janet modules with `(defn init! [ctx] ...)` loaded
+  inside named scopes.
+- **Native source & capability sandbox**: `make-env` (`src/mods/core/sandbox.janet`)
+  strips `os`/`file`/`net`/`ffi` for untrusted code, while `~/.ontrop/mods/`
+  and `,expr` evaluate in the live Janet environment (`src/kernel/env.janet`)
+  with direct `(source ...)` introspection into the embedded tree.
+- **Mind + World execution branching**: a suspended Fiber (closures, stack,
+  `ctx`) can be `marshal`ed to `.jimage` and resumed with a different tool
+  result — and `advice!` on `snapshot/take` + `snapshot/resume` can pair it
+  with temporary-index `git write-tree` world snapshots
+  (`examples/world-time-travel.janet`).
+
+---
+
+## 30-Second Taste
+
+Drop a plain Janet file into `~/.ontrop/mods/custom-picker.janet` (or run
+`ontrop evolve` / `/evolve`) to wrap any `defun` live, without rebuilding:
+
+```janet
+# ~/.ontrop/mods/custom-picker.janet
+(advice! 'picker/render-lines
+         (fn [orig c pk width]
+           (array/concat @["  [CUSTOM HEADER]"] (orig c pk width))))
+```
+
+Unload or roll it back non-LIFO at any time without disturbing other mods:
+
+```janet
+, (dispose! :mod/custom-picker)   # cleanly removes only this scope's advice
+```
+
+Or intercept an algebraic effect to change agent policy without touching the
+core loop or adding a tool (`examples/candidates/context-trim.janet`):
+
+```janet
+(intercept ctx :llm/complete
+           (fn [payload next _ctx]
+             (def msgs
+               (map (fn [m]
+                      (if (= :tool (m :role))
+                        (merge m {:content (truncate (or (m :content) "") 500)})
+                        m))
+                    (payload :messages)))
+             (next (merge payload {:messages msgs}))))
+```
 
 ---
 
 ## Core Runtime Primitives
 
-### 1. Execution-state branching
+### 1. 4-Primitive Live Kernel (`src/kernel/core.janet`)
+
+Everything in `ontrop` sits on four small primitives:
+
+- **`scope` / `dispose!`**: every registration, effect handler, interceptor,
+  `defun`, `advice!`, and `on-dispose!` hook records a token under the active
+  scope. Disposing `:mod/a` removes only `:mod/a`'s hooks and restores prior
+  values even if `:mod/b` loaded afterwards (non-LIFO teardown).
+- **`defun` / `advice!` / `revert!`**: late-bound functions dispatch through
+  live slots, so wrapping `picker/render-lines`, `snapshot/take`, or
+  `theme/human-tokens` takes effect immediately in running code.
+- **`handle` / `intercept` / `dispatch`**: algebraic effects built on Janet
+  `yield` and `resume`.
+- **`reg/add!` / `reg/get` / `reg/list`**: token-tracked registries for
+  `:tools`, `:commands`, `:skills`, `:prompt/sections`, `:repl/keys`,
+  `:repl/prompt-segments`, `:repl/completers`, and `:cli/subcommands`.
+
+### 2. Mind + World Execution-State Branching
 
 An agent turn is a Fiber yielding algebraic effects:
 
 ```text
-agent Fiber ──yield [:effect tag payload]──▶ harness handler chain
+agent Fiber ──yield [:effect tag payload]──▶ core/dispatch chain
       ▲                                          │
       └──────────── resume(result) ◀─────────────┘
 ```
 
-Because the Fiber is parked at a `yield`, `snapshot/take` can freeze the live
-continuation — not just the transcript — and `snapshot/resume` can inject a
-different result. Two restores of one snapshot are two execution branches with
-no shared mutable state. See `examples/time-travel.janet`.
+Because the Fiber is parked at a `yield`, `snapshot/take` freezes the live
+continuation (`marshal` to `~/.ontrop/snapshots/*.jimage`), and
+`snapshot/resume` can replay or branch from that instant with a fabricated tool
+result (`examples/time-travel.janet`).
 
-### 2. Live REPL, zero terminal hijack
+Because `snapshot/take` and `snapshot/resume` are themselves `defun`s, a
+25-line `advice!` can pair each Fiber snapshot with a temporary-index
+`git write-tree` snapshot (`examples/world-time-travel.janet`) so counterfactual
+branches materialize and mutate files in isolation without touching your real
+git index.
 
-Natural language, `/command`, `,expr` and `!cmd` share one input surface in the
-native terminal stream:
+### 3. Streaming REPL, Zero Terminal Hijack
 
-- plain text talks to the model (and steers it mid-turn);
-- `/snap`, `/tree`, `/sessions`, `/effort` are plugin-registered commands;
-- `, (read {:path "src/main.janet"})` calls a tool **without the model**;
-- `!git diff` runs the shell and records its output in the shared session.
+Natural language, `/command`, `,expr`, `!cmd`, and `@file` share one input
+surface in the native terminal stream:
 
-No alternate screen, no scrollback takeover. When a turn runs, the prompt is
-the only transient line; output is written above it.
+- plain text talks to the model (and queues steering input mid-turn);
+- `/snap`, `/snapshots`, `/restore`, `/tree`, `/rewind`, `/fork`, `/resume`,
+  `/mods`, `/evolve`, `/rollback`, `/skills`, `/rules`, `/effort`, `/ctx`,
+  `/compact`, `/undo` are scope-registered commands;
+- `, (+ 20 22)` or `, (defn cow [] "moo")` evaluates in the persistent live
+  REPL `env` prototype chain — plus direct source introspection:
+  ```text
+  , (sources)                                  # list embedded source files
+  , (source "src/mods/core/agent-loop.janet")  # read a real module
+  , (find-source "defun")                      # locate definitions
+  ```
+- `!git diff` runs a shell command and records its output in the shared
+  session.
 
-### 3. Zero-privilege micro-kernel
+No alternate screen, no scrollback takeover. When a turn runs, the prompt bar
+is the only transient line; output streams above it.
 
-The harness is a table. Tools, effect handlers, commands and services are
-registered by plugins and unwound LIFO on unmount. Overlapping registrations
-restore the previous value, not `nil`. `remount` is atomic: if the new setup
-throws, the old plugin is put back. Unmount `core` and the loop fails with
-`unhandled effect` — there is no hidden privileged layer.
+### 4. Self-Evolution: Mechanism vs. Policy
 
----
+`ontrop` separates **kernel mechanism** from **evolution policy**:
 
-## A Substrate for Harness-Level RSI
+- **Plain-file persistence (`src/kernel/mods.janet`)**: user and agent-written
+  mods live as readable `.janet` files in `~/.ontrop/mods/*.janet` (loaded at
+  boot unless `--safe`, like `emacs -Q`).
+- **Trial gate & `.history/` rollback**: `mods/save-mod!` can trial-run a
+  candidate with a `:test` assertion inside `:trial/mod` (disposed immediately
+  if it fails, leaving live state untouched), back up the previous version to
+  `~/.ontrop/mods/.history/`, and hot-load the new scope. `rollback` /
+  `disable` revert at any time.
+- **Deterministic baseline (`src/mods/core/evolve.janet`)**: `evolve/evaluate`
+  runs built-in mock scenarios against a cloned runtime context (`examples/self-evolve.janet`).
+- **Read-only mode (`--no-evolve`)**: keeps introspection (`/mods`, `/tree`,
+  `/sessions`, `,expr`) while withholding `evolve` / `rollback` tools and
+  commands.
 
-`ontrop` does **not** claim to solve recursive self-improvement, and it does not
-claim that an agent gets smarter the longer it runs. It separates **mechanism**
-from **policy**.
+### 5. `AGENTS.md` Instructions & Agent Skills
 
-**Mechanism (guaranteed by the kernel):**
-
-- capability-scoped compilation (`make-env`) with no `os`/`file`/`net`/`ffi`;
-- candidate harnesses cloned from a clean core, never the live one;
-- counterfactual replay of suspended Fibers (including a snapshot taken at the
-  moment a real task failed);
-- atomic remount, LIFO rollback and a content-addressed lineage ledger.
-
-**Policy (four replaceable effects):**
-
-| Effect | Payload | Returns |
-| --- | --- | --- |
-| `:evolve/propose` | `{:plugin}` | candidate plugin |
-| `:evolve/evaluate` | `{:plugin}` | `{:pass :passed :total :tokens :results}` |
-| `:evolve/admit` | `{:plugin :evaluation}` | evidence `{:verdict :reasons ...}` |
-| `:evolve/select` | `{:plugin :evidence}` | `:commit` or `:reject` |
-
-The built-in handlers are a **reference smoke policy**: seven deterministic
-mock scenarios plus any `:tests` the candidate declares. `wordcount` ships its
-own assertion and passes 8/8; `examples/candidates/context-trim.janet` adds no
-tool at all — it intercepts `:llm/complete` and rewrites the context policy,
-which is what makes this harness-level rather than tool synthesis.
-
-Replace a stage without touching the engine:
-
-```janet
-(def plugin
-  @{:name :my-policy
-    :setup
-    (fn [ctx]
-      (intercept ctx :evolve/select
-        (fn [payload next ctx]
-          (def ev (payload :evidence))
-          (def pass (get-in ev [:eval :pass]))
-          (def cheap (< (get-in ev [:eval :tokens] 999999) 5000))
-          (if (and pass cheap) :commit :reject)))
-      nil)})
-```
-
-There is no claim here that this policy finds better agents; that is the
-researcher's part. The substrate makes the experiment auditable.
+- **Instructions (`src/mods/core/instructions.janet`)**: discovers
+  `~/.agents/AGENTS.md` → `~/.ontrop/AGENTS.md` → git-root to `cwd`
+  `AGENTS.md`/`CLAUDE.md`, with recursive `@include` expansion (`/rules`).
+- **Skills (`src/mods/core/skills.janet`)**: Agent Skills (`SKILL.md`
+  progressive disclosure index + `skill` tool + `/skills`) with optional
+  hybrid `mod.janet` mounted inside `(core/scope :skill/<name> ...)` and
+  disposed on unload. Includes the embedded `ontrop-evolve` skill
+  (`src/skills/ontrop-evolve/SKILL.md`).
 
 ---
 
 ## Quick Start
 
-### Build
+### Build from source
 
 ```bash
-# requirements: janet + jpm, a C compiler, curl/tar for the first build
-make build
-# first run downloads Janet 1.43.1 and builds a lean static libjanet
-# -> build/ontrop (~900 KB)
+# requirements: cc, python3, curl/tar (first run fetches Janet 1.43.1)
+sh tools/build.sh
+# -> build/ontrop (994,584 B single binary with compressed embedded src/)
 ```
 
-`jpm build` is the development path and links the system Janet (~1.04 MB).
+### Install a release binary
 
-### Offline, no key
-
-```bash
-./build/ontrop --provider mock --script examples/mock-hello.janet -p "hi"
-
-printf ', (+ 40 2)\n/quit\n' | ./build/ontrop --provider mock --no-color
-# => 42
-
-./build/ontrop --web          # embedded web console on 127.0.0.1:7788
-janet examples/self-evolve.janet
-janet examples/time-travel.janet
-```
-
-### A real model
-
-```bash
-ontrop setup          # wizard: provider/model/base URL/key/effort
-ontrop config         # resolved endpoint; the key is never printed
-ontrop --effort high  # off | low | medium | high | max
-```
-
-Or export `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `DEEPSEEK_API_KEY` /
-`OPENROUTER_API_KEY`; `OPENAI_BASE_URL` points at Ollama, vLLM or any
-OpenAI-compatible gateway.
-
-If a gateway is flaky over IPv6 or a local proxy interferes, force the
-transport:
-
-```bash
-ontrop --ipv4 -p "hello"
-ontrop --no-proxy -p "hello"
-``` DeepSeek on the OpenCode gateway defaults to a
-262,144-token output cap and `output_config.effort`.
-
-### Sessions and resume
-
-Every event is appended to a session log. Closing the terminal no longer loses
-the thread:
-
-```bash
-ontrop --resume              # latest session
-ontrop --resume <id|title|prefix|path>
-ontrop sessions              # from the shell
-```
-
-Inside the REPL:
-
-```text
-/sessions                    # titles, ids, age, event counts
-/resume                      # open the ↑/↓ session picker
-/resume <id|title|path>      # switch directly
-/rename <title>              # rename the current session
-```
-
-Sessions are titled automatically from the first user prompt (for example
-`fix the login redirect`), so `/sessions` and `ontrop sessions` are readable
-without remembering `s_...` ids.
-
-### Install (macOS release)
-
-Homebrew (binary served through jsDelivr):
+Homebrew:
 
 ```bash
 brew install QiuYi111/tap/ontrop
 ```
 
-Or the one-liner (jsDelivr first, GitHub Releases as fallback):
+One-line installer (jsDelivr first, GitHub Releases fallback; `--mirror github`
+or `--mirror jsdelivr` to force):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/QiuYi111/ontrop/main/install.sh | sh
 ontrop
 ```
 
-Force a mirror with `--mirror github` or `--mirror jsdelivr`.
-
-npm (both macOS binaries are inside the package):
+npm:
 
 ```bash
 npm install -g ontrop
 # or run without installing
 npx ontrop
-
-# China mirror
-npm install -g ontrop --registry=https://registry.npmmirror.com
 ```
 
-Use **one** install method. The curl installer writes to `~/.local/bin`, which
-usually comes before `/opt/homebrew/bin` in `PATH`; if you later install via
-Homebrew, remove `~/.local/bin/ontrop` (or `hash -r` in the current shell) so the
-Homebrew binary is the one that runs.
+Use **one** install method (`install.sh` writes to `~/.local/bin`, which often
+precedes `/opt/homebrew/bin` in `PATH`).
 
-### Source access
-
-The release ships `src/` and `examples/` with the binary (Homebrew:
-`share/ontrop/src`, npm: `$ONTROP_SOURCE_DIR`, installer:
-`~/.local/share/ontrop/src`). The model gets a `source` tool; from the REPL:
-
-```text
-, (sources)                              # list installed source files
-, (source "src/ontrop/loop.janet")       # read a real file
-, (find-source "add-tool")               # locate definitions
-```
-
-This is the actual code packaged with the build, so self-evolution can read the
-harness API instead of guessing.
-
-### Read-only mode
+### Offline, no API key
 
 ```bash
-ontrop --no-evolve
+# one-shot mock turn
+./build/ontrop --provider mock --script examples/mock-hello.janet -p "hi"
+
+# piped live REPL evaluation
+printf ', (defn hi [] "ok")\n, (hi)\n/quit\n' | ./build/ontrop --provider mock --no-color --no-setup --safe
+
+# escape hatch (skip ~/.ontrop/init.janet & ~/.ontrop/mods/*.janet, like emacs -Q)
+./build/ontrop --safe
+
+# read-only mode (disable evolve & rollback tools/commands)
+./build/ontrop --no-evolve
+
+# auto-snapshot suspended Fiber on turn/tool errors
+./build/ontrop --auto-snap
 ```
 
-Introspection (`/plugins`, `/tree`, `/sessions`, `,expr`) stays; the evolution
-plugin, `/evolve`, `/rollback` and the web evolve endpoints are not mounted.
+### Runnable Examples
+
+```bash
+.build/janet-1.43.1/build/janet examples/effects-demo.janet
+.build/janet-1.43.1/build/janet examples/time-travel.janet
+.build/janet-1.43.1/build/janet examples/world-time-travel.janet
+.build/janet-1.43.1/build/janet examples/self-evolve.janet
+.build/janet-1.43.1/build/janet examples/evolve-picker.janet
+.build/janet-1.43.1/build/janet examples/evolve-loop.janet
+```
+
+Candidate mods in `examples/candidates/` (`wordcount.janet`,
+`wordcount-v2.janet`, `context-trim.janet`, `broken-denies-read.janet`) can be
+tested live with `./build/ontrop evolve <file>`.
 
 ---
 
 ## Architecture
 
-| Concept | Primitive | Path |
+| Layer | Concept | Path |
 | --- | --- | --- |
-| Harness, plugin lifecycle, LIFO undo, atomic remount | prototype table | `src/ontrop/harness.janet` |
-| Algebraic effects, Fiber scheduler | `yield` + `resume` | `src/ontrop/effects.janet` |
-| Agent loop (only knows effect tags) | ~50 lines | `src/ontrop/loop.janet` |
-| Session tree, resume, usage | S-expression event log | `src/ontrop/session.janet` |
-| Context assembly, compaction | token budget + summary | `src/ontrop/context.janet` |
-| OpenAI/Anthropic streaming | SSE over `curl` | `src/ontrop/llm.janet` |
-| Tools | read/write/edit/bash/grep/eval | `src/ontrop/tools.janet` |
-| Capability sandbox | `make-env` + `compile` | `src/ontrop/sandbox.janet` |
-| Live execution snapshots | `marshal`/`unmarshal` Fiber | `src/ontrop/snapshot.janet` |
-| RSI mechanism, lineage | propose/evaluate/admit/select | `src/ontrop/evolve.janet` |
-| Streaming REPL | raw `stty` + `/bin/cat` byte pump | `src/ontrop/repl.janet` |
-| Terminal, line editing | UTF-8 width, history, menu | `src/ontrop/term.janet`, `src/ontrop/line.janet` |
-| XDG paths | config/data dirs | `src/ontrop/paths.janet` |
+| Kernel | `scope`/`dispose!`, `defun`/`advice!`, effects, `reg/*` | `src/kernel/core.janet`, `src/kernel/effects.janet` |
+| Kernel | Live Janet `env` & native `module/loaders` | `src/kernel/env.janet`, `src/kernel/sources.janet` |
+| Kernel | `~/.ontrop/mods/*.janet` & Fiber `.jimage` snapshots | `src/kernel/mods.janet`, `src/kernel/snapshot.janet` |
+| Core Mods | Config, session tree, LLM SSE (`curl`), context, loop | `src/mods/core/*.janet` |
+| Core Mods | `AGENTS.md` loader, `SKILL.md` skills, `sandbox`, `evolve`, `auto-snap` | `src/mods/core/{instructions,skills,sandbox,evolve,auto-snap}.janet` |
+| Provider Mods | Endpoint/routing adapters (e.g. `opencode`) | `src/mods/providers/*.janet` |
+| REPL Mods | Raw `stty` driver, theme, editor, prompt-line, markdown, picker, completion, commands, live | `src/mods/repl/*.janet` |
+| Frontends | Setup wizard, extensible CLI (`:cli/subcommands`), `-p` print, `--json` RPC | `src/mods/frontends/*.janet` |
+| Embedded Skill | Self-evolution guide shipped in binary | `src/skills/ontrop-evolve/SKILL.md` |
 
-### Measured (macOS 26 arm64, 0.3.3, mock provider)
+### Measured (`0.6.0`, macOS arm64, mock provider)
 
 | Metric | Value |
 | --- | --- |
-| `ontrop --version` cold start (median of 30) | **~6 ms** |
-| first REPL prompt (pty, median of 5) | **~42 ms** |
-| idle REPL RSS | **5.4 MB** |
-| one mock turn peak RSS | **5.7 MB** |
-| arm64 binary | **895,568 B** |
+| arm64 single binary (with compressed embedded `src/` + `SKILL.md`) | **994,584 B** |
+| `ontrop --version` cold start (median of 30) | **5.06 ms** |
+| first REPL prompt (PTY, median of 5) | **26.06 ms** |
+| idle REPL RSS | **5.5 MB** |
+| one mock turn peak RSS | **10.8 MB** |
 
-`python3 tools/bench.py` reproduces these; no network or API key involved.
+`python3 tools/bench.py` reproduces these locally with no network or API key.
 
-The release binary statically links a lean `libjanet.a` (no core docstrings or
-source maps, `-Os`) and dynamically links only `libSystem` / libc. Tests:
-`janet tests/run.janet` (18 suites). CI runs the build, the suite and a
-`/tmp`-detached binary smoke test on macOS and Linux.
+Tests: `.build/janet-1.43.1/build/janet tests/run.janet` (6 E2E suites covering
+the kernel, instructions/skills, LLM context, persistent mods, Mind+World
+snapshots, and a real PTY interactive REPL).
 
 ---
 
 ## Honest Boundaries
 
 1. **Transport and footprint.** There is no TLS stack inside the binary; HTTPS
-   is delegated to a system `curl` child process. The sub-1 MB figure excludes
-   the OS TLS stack and libc. Comparisons with binaries that statically bundle
-   TLS should say so.
-2. **Capability isolation, not resource isolation.** `make-env` removes
-   `os`/`file`/`net`/`ffi`; it does not stop a CPU loop or bound memory. Use
-   `bash` with timeouts for untrusted compute.
-3. **Mechanism is not proven intelligence.** The seven mock scenarios and
-   candidate `:tests` are a regression gate and smoke policy, not evidence of
-   long-term improvement with a real model. Online evaluation and lineage
-   pruning belong to policy plugins.
-4. **VM state is not the external world.** A Fiber snapshot freezes the Janet
-   stack, closures and harness; it does not snapshot the filesystem, a
-   database, a git worktree or child processes.
-5. **Current scope.** Cross-process `--resume` is supported and tested. The web
-   console binds `127.0.0.1` only and has no authentication. Release builds
-   strip core docstrings/source maps (`(doc map)` is unavailable); project
-   functions keep theirs. macOS release assets are unsigned; the installer
-   removes the quarantine attribute.
+   is delegated to system `curl`. The sub-1 MB figure excludes the OS TLS stack
+   and libc.
+2. **Capability isolation, not resource isolation.** `make-env`
+   (`src/mods/core/sandbox.janet`) strips `os`/`file`/`net`/`ffi` for
+   `sandbox-exec`, while `~/.ontrop/mods/` and `,expr` run in the full live
+   Janet environment (like Emacs init files). Neither bounds CPU loops or
+   memory allocation — use `bash` timeouts or `--safe` when needed.
+3. **Mechanism is not proven intelligence.** Built-in regression scenarios and
+   `:test` gates are safety rails, not proof of open-ended recursive
+   self-improvement with a real model.
+4. **Mind + World boundary.** Fiber `marshal` freezes the Janet continuation,
+   and `git write-tree` can snapshot a repo worktree, but neither snapshots
+   external APIs, databases, or live child processes.
+5. **Current scope.** `0.6.0` focuses on the CLI, streaming REPL, and `--json`
+   RPC (there is no built-in web console). Release builds strip Janet core
+   docstrings (`(doc map)` is unavailable) while keeping the full embedded
+   `ontrop` source tree readable via `(source ...)`. macOS release binaries are
+   unsigned.
 
 ---
 

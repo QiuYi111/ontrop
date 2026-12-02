@@ -1,0 +1,199 @@
+# kernel/sources.janet -- read-only self-introspection of the embedded source tree.
+#
+# In the compiled binary, `ontrop/inflate` is registered in root-env by C and
+# decompresses the embedded source tree in memory on first access.
+# In dev mode (`janet src/main.janet`), it reads directly from local `src/`.
+
+(import ./util :as u)
+(import ./embedded_assets :as assets)
+
+(var *tree-cache* nil)
+
+(defn- inflate-fn []
+  (let [b (get root-env 'ontrop/inflate)]
+    (when b
+      (cond
+        (function? b) b
+        (cfunction? b) b
+        (and (table? b) (b :value)) (b :value)
+        nil))))
+
+(defn- embedded-tree []
+  (unless *tree-cache*
+    (when-let [inf (inflate-fn)]
+      (def raw (inf assets/compressed assets/raw-size))
+      (def m @{})
+      (each [rel off len] assets/manifest
+        (put m rel (string/slice raw off (+ off len))))
+      (set *tree-cache* m)))
+  *tree-cache*)
+
+(defn- dev-root []
+  (or (dyn :ontrop/source-dir)
+      (when (os/stat "src/main.janet" :mode) "src")))
+
+(defn- walk-assets [root rel out exts]
+  (def full (if (empty? rel) root (string root "/" rel)))
+  (each name (sort (os/dir full))
+    (def r (if (empty? rel) name (string rel "/" name)))
+    (def st (os/stat (string root "/" r) :mode))
+    (cond
+      (= :directory st) (walk-assets root r out exts)
+      (and (not= r "kernel/embedded_assets.janet")
+           (some |(string/has-suffix? $ r) exts))
+      (array/push out r)))
+  out)
+
+(defn- clean [path]
+  (def p (string path))
+  (when (or (string/find ".." p) (string/has-prefix? "/" p))
+    (error (string "invalid source path: " p)))
+  (if (string/has-prefix? "src/" p) (string/slice p 4) p))
+
+(defn list-files
+  "Relative paths under src/, sorted."
+  []
+  (if-let [tree (embedded-tree)]
+    (sort (filter |(string/has-suffix? ".janet" $) (keys tree)))
+    (do
+      (def root (dev-root))
+      (unless root (error "ontrop source tree not available"))
+      (walk-assets root "" @[] @[".janet"]))))
+
+(defn list-assets
+  "Relative asset paths (.janet and .md) under src/, sorted and optionally filtered by prefix."
+  [&opt prefix]
+  (def all
+    (if-let [tree (embedded-tree)]
+      (sort (keys tree))
+      (do
+        (def root (dev-root))
+        (unless root (error "ontrop source tree not available"))
+        (walk-assets root "" @[] @[".janet" ".md"]))))
+  (if (and prefix (not (empty? prefix)))
+    (filter |(string/has-prefix? prefix $) all)
+    all))
+
+(defn- suggest-paths [rel]
+  (def base (last (string/split "/" rel)))
+  (def all (list-assets))
+  (def hits
+    (filter (fn [p]
+              (or (string/has-suffix? rel p)
+                  (and base (not (empty? base)) (= base (last (string/split "/" p))))))
+            all))
+  (slice hits 0 (min 5 (length hits))))
+
+(defn- not-found-msg [rel]
+  (def hints (suggest-paths rel))
+  (if (empty? hints)
+    (string "no such source file: " rel "; call (sources) to list all files")
+    (string "no such source file: " rel "; did you mean: " (string/join hints ", "))))
+
+(defn read
+  "Read a source file. Accepts src/kernel/x.janet or kernel/x.janet."
+  [path]
+  (def rel (clean path))
+  (if-let [tree (embedded-tree)]
+    (or (get tree rel)
+        (error (not-found-msg rel)))
+    (do
+      (def root (dev-root))
+      (unless root (error "ontrop source tree not available"))
+      (def text (u/read-file (string root "/" rel)))
+      (unless text (error (not-found-msg rel)))
+      (string text))))
+
+(defn find
+  "Find definitions/lines matching a symbol or substring."
+  [needle &opt limit]
+  (def n (or limit 20))
+  (def out @[])
+  (each rel (list-files)
+    (when (< (length out) n)
+      (def text (read rel))
+      (var line 0)
+      (each l (u/lines text)
+        (++ line)
+        (when (and (< (length out) n) (string/find needle l))
+          (array/push out (string rel ":" line ": " (u/one-line l 160)))))))
+  (if (empty? out)
+    (string "no source matches for " needle)
+    (string/join out "\n")))
+
+# ---------------------------------------------------------------------------
+# Native Janet module/loaders integration for live/embedded imports
+
+(def registered-modules @{})
+
+(defn register-module!
+  "Register a pre-loaded module export table under `key` (e.g. \"kernel/core\")."
+  [key exports]
+  (put registered-modules key exports)
+  exports)
+
+(defn- resolve-rel [base-file raw]
+  (def parts (string/split "/" base-file))
+  (def stack (if (> (length parts) 1) (array ;(slice parts 0 (dec (length parts)))) @[]))
+  (each seg (string/split "/" raw)
+    (cond
+      (or (empty? seg) (= seg ".")) nil
+      (= seg "..") (when (> (length stack) 0) (array/pop stack))
+      (array/push stack seg)))
+  (string/join stack "/"))
+
+(defn- normalize-mod-path [path]
+  (var p (string path))
+  (def cf (dyn :current-file))
+  (if (and cf
+           (or (string/has-prefix? "mods/" cf) (string/has-prefix? "kernel/" cf))
+           (or (string/has-prefix? "./" p) (string/has-prefix? "../" p)))
+    (set p (resolve-rel cf p))
+    (while (or (string/has-prefix? "../" p) (string/has-prefix? "./" p))
+      (set p (if (string/has-prefix? "../" p) (string/slice p 3) (string/slice p 2)))))
+  (set p (string/replace-all "//" "/" p))
+  (when (string/has-prefix? "src/" p) (set p (string/slice p 4)))
+  (when (string/has-suffix? ".janet" p) (set p (string/slice p 0 (- (length p) 6))))
+  p)
+
+(defn- resolve-ontrop-path [path]
+  (def p (normalize-mod-path path))
+  (cond
+    (get registered-modules p) p
+    (and (or (string/has-prefix? "kernel/" p) (string/has-prefix? "mods/" p))
+         (first (protect (read (string p ".janet")))))
+    p
+    nil))
+
+(defn- ontrop-loader [path &]
+  (if-let [m (get registered-modules path)]
+    m
+    (do
+      (def rel (string path ".janet"))
+      (def src (read rel))
+      (def e (make-env))
+      (put e :current-file rel)
+      (when-let [cur-env (fiber/getenv (fiber/current))]
+        (eachp [k v] cur-env
+          (when (and (keyword? k) (not (has-key? e k)))
+            (put e k v))))
+      (put module/cache path e)
+      (with-dyns [:current-file rel]
+        (each form (parse-all src)
+          (def f (compile form e))
+          (unless (function? f)
+            (error (string "compile error in " rel ": "
+                           (if (and (table? f) (f :error)) (f :error) f))))
+          (def fib (fiber/new f :pi))
+          (fiber/setenv fib e)
+          (def res (resume fib))
+          (when (= :error (fiber/status fib)) (error res))))
+      e)))
+
+(defn install-module-loader!
+  "Register the :ontrop loader in Janet's native module/loaders + module/paths."
+  []
+  (unless (get module/loaders :ontrop)
+    (put module/loaders :ontrop ontrop-loader)
+    (array/push module/paths [(fn [p] (resolve-ontrop-path p)) :ontrop]))
+  true)

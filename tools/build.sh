@@ -1,28 +1,24 @@
 #!/bin/sh
-# tools/build.sh -- build the single-file ontrop binary.
+# tools/build.sh -- build the single-file ontrop binary (< 1 MB).
 #
-# jpm's default build links the system Janet, whose core image carries every
-# docstring and source map. That costs ~180 KB. We build a lean static Janet
-# (same version, JANET_NO_DOCSTRINGS + JANET_NO_SOURCEMAPS, -Os) once into
-# .build/, then relink the image jpm generates against it. Result: ~840 KB.
-#
-# Requires: janet, jpm, a C compiler, curl + tar (first run only).
+# Requires: cc, python3, curl + tar (first run only to fetch Janet 1.43.1).
 # Override the Janet checkout with JANET_SRC=/path/to/janet-1.43.1.
 set -eu
 VERSION=1.43.1
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD_DIR="$ROOT/.build"
 SRC_DIR="${JANET_SRC:-$BUILD_DIR/janet-$VERSION}"
+JANET_BIN="$SRC_DIR/build/janet"
 LIB="$SRC_DIR/build/libjanet.a"
+
 case "$(uname -s)" in
   Darwin) PLATFORM_FLAGS="-mmacosx-version-min=11.0" ;;
   *) PLATFORM_FLAGS="" ;;
 esac
 
 cd "$ROOT"
-janet tools/embed.janet
 
-if [ ! -f "$LIB" ]; then
+if [ ! -f "$LIB" ] || [ ! -x "$JANET_BIN" ]; then
   if [ ! -d "$SRC_DIR" ]; then
     mkdir -p "$BUILD_DIR"
     echo "fetching Janet $VERSION..."
@@ -32,16 +28,26 @@ if [ ! -f "$LIB" ]; then
   sed -i.bak 's|/\* #define JANET_NO_DOCSTRINGS \*/|#define JANET_NO_DOCSTRINGS|' "$SRC_DIR/src/conf/janetconf.h"
   sed -i.bak 's|/\* #define JANET_NO_SOURCEMAPS \*/|#define JANET_NO_SOURCEMAPS|' "$SRC_DIR/src/conf/janetconf.h"
   JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
-  echo "building lean libjanet..."
-  make -C "$SRC_DIR" -j"$JOBS" CFLAGS="-Os $PLATFORM_FLAGS" >/dev/null
+  echo "building lean janet + libjanet..."
+  make -C "$SRC_DIR" -j"$JOBS" CFLAGS="-Os $PLATFORM_FLAGS" build/janet build/libjanet.a >/dev/null
 fi
 
-touch src/main.janet   # jpm caches the image on the entry mtime
-jpm build
+python3 tools/embed.py
+
+mkdir -p build
+"$JANET_BIN" tools/make-image.janet
 
 CC="${CC:-cc}"
-"$CC" -Os $PLATFORM_FLAGS -I"$SRC_DIR/src/include" -I"$SRC_DIR/src/conf" \
-  -c build/ontrop.c -o build/ontrop.o
-"$CC" $PLATFORM_FLAGS build/ontrop.o "$LIB" -lm -lpthread -ldl -o build/ontrop
+"$CC" -Os -std=c99 $PLATFORM_FLAGS -I"$SRC_DIR/src/include" -I"$SRC_DIR/src/conf" -Ibuild -Ic \
+  -c c/inflate.c -o build/inflate.o
+"$CC" -Os -std=c99 $PLATFORM_FLAGS -I"$SRC_DIR/src/include" -I"$SRC_DIR/src/conf" -Ibuild -Ic \
+  -c c/entry.c -o build/entry.o
+"$CC" $PLATFORM_FLAGS build/entry.o build/inflate.o "$LIB" -lm -lpthread -ldl -o build/ontrop
 strip -x build/ontrop 2>/dev/null || true
-printf 'built %s (%s bytes)\n' "build/ontrop" "$(wc -c < build/ontrop | tr -d ' ')"
+
+SIZE=$(wc -c < build/ontrop | tr -d ' ')
+printf 'built %s (%s bytes)\n' "build/ontrop" "$SIZE"
+if [ "$SIZE" -ge 1048576 ]; then
+  printf 'error: binary size %s exceeds 1 MB (1048576 bytes)\n' "$SIZE" >&2
+  exit 1
+fi

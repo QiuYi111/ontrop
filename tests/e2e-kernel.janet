@@ -1,0 +1,118 @@
+# tests/e2e-kernel.janet -- 4-primitive kernel (scope/dispose!, defun/advice!/revert!, snapshot).
+
+(import ./harness :as t)
+(import ../src/kernel/core :as core)
+(import ../src/kernel/effects :as effects)
+(import ../src/kernel/snapshot :as snap)
+(import ../src/kernel/env :as env)
+(import ../src/mods/core/session :as session)
+
+(t/test "non-LIFO dispose! does not clobber later scope overrides"
+  (fn []
+    (def ctx (core/make-ctx))
+    (core/scope :s1
+      (core/defun calc [x] (+ x 1))
+      (core/reg/add! ctx :tools {:name "t" :fn (fn [a _] "s1")} "t")
+      (core/reg/add! ctx :commands {:name "cmd" :run (fn [_ _] "s1")} "cmd"))
+    (core/scope :s2
+      (core/defun calc [x] (+ x 2))
+      (core/reg/add! ctx :tools {:name "t" :fn (fn [a _] "s2")} "t")
+      (core/reg/add! ctx :commands {:name "cmd" :run (fn [_ _] "s2")} "cmd"))
+
+    (t/eq 12 (core/call 'calc [10]))
+    (t/eq "s2" (((core/reg/get ctx :tools "t") :fn) @{} ctx))
+    (t/eq "s2" (((core/reg/get ctx :commands "cmd") :run) ctx @[]))
+
+    # Dispose :s1 first (non-LIFO): :s2's registrations MUST survive!
+    (core/dispose! :s1)
+    (t/eq 12 (core/call 'calc [10]))
+    (t/eq "s2" (((core/reg/get ctx :tools "t") :fn) @{} ctx))
+    (t/eq "s2" (((core/reg/get ctx :commands "cmd") :run) ctx @[]))
+
+    # Dispose :s2: everything cleanly gone.
+    (core/dispose! :s2)
+    (t/eq nil (core/reg/get ctx :tools "t"))
+    (t/eq nil (core/reg/get ctx :commands "cmd"))))
+
+(t/test "defun + advice! + revert! hot-swap live callers without recompile"
+  (fn []
+    (core/scope :fn-base
+      (core/defun greet [who] (string "hi " who)))
+    (defn caller [w] (core/call 'greet [w]))
+    (t/eq "hi world" (caller "world"))
+
+    # Add advice in a separate scope
+    (core/scope :fn-adv
+      (core/advice! 'greet (fn [orig who] (string "[" (orig who) "]"))))
+    (t/eq "[hi world]" (caller "world"))
+
+    # Override base defun in another scope
+    (core/scope :fn-ov
+      (core/defun greet [who] (string "yo " who)))
+    (t/eq "[yo world]" (caller "world"))
+
+    # Non-LIFO dispose of :fn-adv removes only the advice, keeping :fn-ov!
+    (core/dispose! :fn-adv)
+    (t/eq "yo world" (caller "world"))
+
+    # revert! pops :fn-ov back to :fn-base
+    (core/revert! 'greet)
+    (t/eq "hi world" (caller "world"))
+
+    (core/dispose! :fn-ov)
+    (core/dispose! :fn-base)))
+
+(t/test "full Janet env supports let, try, eachp, short-fn, defun, scope"
+  (fn []
+    (def ctx (core/make-ctx))
+    (def res
+      (core/scope :env-test
+        (env/eval-source
+         (string/join
+          @["(defun local-fn [n] (+ n 5))"
+            "(let [xs @[1 2]]"
+            "  (array/push xs 3)"
+            "  (def doubled (map |(* $ 2) xs))"
+            "  (var sum 0)"
+            "  (eachp [i v] {:a 10 :b 20} (+= sum v))"
+            "  (try (error \"boom\") ([e] nil))"
+            "  [doubled sum (local-fn 10)])"]
+          "\n")
+         {:extra {'ctx ctx}})))
+    (t/eq @[2 4 6] (res 0))
+    (t/eq 30 (res 1))
+    (t/eq 15 (res 2))
+    (core/dispose! :env-test)))
+
+(t/test "snapshot take -> load -> resume strips transient state and preserves resume"
+  (fn []
+    (def snap-dir (string "/tmp/ontrop-test-snap-" (os/time) "-" (math/floor (* 100000 (math/random)))))
+    (setdyn :ontrop/snapshot-dir snap-dir)
+    (def ctx (core/make-ctx))
+    (put ctx :state @{:steer @[] :cancelled false :repl/live-env @{:x 1} :repl/state @{:raw-tty true}})
+    (put ctx :session (session/make-session {:id "snap-s1"}))
+    (core/scope :snap-test
+      (session/init! ctx)
+      (core/handle ctx :ping (fn [p _ _] (string "pong:" p)))
+      (core/handle ctx :check-state
+                   (fn [v _ c]
+                     {:got v
+                      :transient-stripped (and (nil? (get-in c [:state :repl/state]))
+                                               (nil? (get-in c [:state :repl/live-env])))})))
+    (var shot-path nil)
+    (def f (fiber/new (fn []
+                        (def r (effects/emit :ping "hello"))
+                        (effects/emit :check-state r))))
+    (effects/run-fiber ctx f
+                       {:on-effect (fn [c tag payload fib]
+                                     (when (= tag :ping)
+                                       (set shot-path ((snap/take c fib [tag payload] {:tag "t1"}) :path))))})
+    (t/ok shot-path)
+    (def loaded (snap/load shot-path))
+    (def res (snap/resume loaded {:value "injected"}))
+    (t/eq "injected" (res :got))
+    (t/eq true (res :transient-stripped))
+    (core/dispose! :snap-test)
+    (protect (os/execute ["/bin/rm" "-rf" snap-dir] :p))))
+
+(t/run "e2e-kernel")

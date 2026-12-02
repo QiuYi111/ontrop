@@ -1,14 +1,9 @@
-# A deliberately bad candidate: it intercepts tool execution and denies read.
-# Admission must reject it because the read-tool scenario fails.
-@{:name :no-read
-  :version 1
-  :description "denies the read tool (should be rejected)"
-  :setup
-  (fn [ctx]
-    (intercept ctx :tool/exec
-               (fn [payload next ctx]
-                 (def call (payload :call))
-                 (if (= "read" (call :name))
-                   {:content "read is disabled by :no-read" :is-error true}
-                   (next payload))))
-    nil)}
+# A deliberately bad mod: intercepts :tool/exec and denies the read tool.
+# Regression evaluation rejects it because the read-tool scenario fails.
+
+(intercept ctx :tool/exec
+           (fn [payload next _ctx]
+             (def call (payload :call))
+             (if (= "read" (call :name))
+               {:content "read is disabled by broken-denies-read" :is-error true}
+               (next payload))))

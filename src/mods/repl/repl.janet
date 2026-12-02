@@ -1,0 +1,274 @@
+# mods/repl/repl.janet -- streaming interactive REPL orchestrator.
+
+(import ../../kernel/util :as u)
+(import ../../kernel/paths :as paths)
+(import ../../kernel/core :as core)
+(import ../../kernel/snapshot :as snap)
+(import ../core/config :as config)
+(import ../core/session :as session)
+(import ../core/context :as context)
+(import ../frontends/setup :as setup)
+(import ./driver :as driver)
+(import ./theme :as theme)
+(import ./editor :as editor)
+(import ./prompt-line :as prompt-line)
+(import ./completion :as completion)
+
+(defn- split-args [s]
+  (def out @[])
+  (def cur (buffer/new 32))
+  (var quoted false)
+  (var any false)
+  (each b s
+    (cond
+      (= b 0x22) (do (set quoted (not quoted)) (set any true))
+      (and (= b 0x20) (not quoted))
+      (do
+        (when (or any (> (length cur) 0))
+          (array/push out (string cur))
+          (buffer/clear cur)
+          (set any false)))
+      (do (buffer/push-byte cur b) (set any true))))
+  (when (> (length cur) 0) (array/push out (string cur)))
+  out)
+
+(defn run-repl [c o]
+  (when (and (driver/tty?)
+             (not (o :no-setup))
+             (not (os/getenv "ONTROP_NO_SETUP"))
+             (setup/needs? (c :config)))
+    (def r (protect (setup/run!)))
+    (unless (r 0) (print (string "setup skipped: " (r 1))))
+    (put c :config (config/resolve (o :overrides))))
+
+  (def st @{:busy false :status nil :quit false :frame 0 :tokens 0
+            :outputs @[] :tool-t0 nil :t0 (os/time) :ctx c})
+  (put (c :state) :repl/state st)
+  (put (c :state) :busy false)
+  (put (c :state) :tool-outputs (st :outputs))
+  (core/on-dispose! (fn [] (put (c :state) :repl/state nil)))
+
+  (defn refresh! []
+    (put st :tokens (context/current-tokens c)))
+
+  (def ed*
+    (editor/make-editor
+     {:ctx c
+      :prompt (fn []
+                (def busy? (st :busy))
+                (def status (when (and busy? (not (st :streaming)))
+                              (string (theme/spinner-frame (st :frame)) " " (or (st :status) "working"))))
+                (prompt-line/render c {:tokens (st :tokens) :status status}))
+      :complete (fn [buf cur] (completion/complete-for c buf cur))
+      :history (paths/history)
+      :silent (not (driver/tty?))}))
+  (put st :ed ed*)
+
+  (defn print-line! [s]
+    (editor/erase! ed*)
+    (theme/line s)
+    (editor/render! ed*))
+
+  (defn write-line! [s]
+    (editor/erase! ed*)
+    (theme/write (string s (theme/newline)))
+    (editor/render! ed*))
+
+  (defn snap-hook [cx tag payload fiber]
+    (when (and ((cx :state) :snap-armed)
+               (or (= tag :tool/exec) (= tag :llm/complete)))
+      (put (cx :state) :snap-armed false)
+      (def r (protect (snap/take cx fiber [tag payload] {:tag (string "repl-" (os/time))})))
+      (if (r 0)
+        (write-line! (string "  " (theme/green "◈ snapshot ")
+                             (theme/dim (string ((r 1) :path)))))
+        (write-line! (string "  " (theme/red "✗ snapshot ") (r 1))))))
+
+  (defn resume-path! [path]
+    (def cmd (core/reg/get c :commands "resume"))
+    (def r (protect ((cmd :run) c @[path])))
+    (if (r 0)
+      (print-line! (string (r 1)))
+      (print-line! (theme/red (string "! " (r 1)))))
+    (refresh!)
+    (editor/render! ed*))
+
+  (defn resume-latest! []
+    (def cur (c :session))
+    (def lst (filter |(not= ($ :path) (cur :file)) (session/list-sessions)))
+    (if (empty? lst)
+      (do (print-line! (theme/dim "  no other sessions; /new to start one"))
+          (editor/render! ed*))
+      (resume-path! ((first lst) :path))))
+
+  (defn open-session-picker []
+    (def cur (c :session))
+    (def lst (filter |(not= ($ :path) (cur :file)) (session/list-sessions)))
+    (if (empty? lst)
+      (do (print-line! (theme/dim "  no other sessions; /new to start one"))
+          (editor/render! ed*))
+      (do
+        (def items
+          (map (fn [s]
+                 (def r (protect (session/summary (s :path))))
+                 (if (r 0)
+                   (let [sum (r 1)]
+                     {:label (sum :title)
+                      :summary (string (s :name) " · " (u/ago (s :mtime)) " · " (sum :events) " events")
+                      :path (s :path)})
+                   {:label (s :name) :summary (u/ago (s :mtime)) :path (s :path)}))
+               lst))
+        (core/dispatch c :ui/pick
+                       {:title "Resume session"
+                        :items items
+                        :on-select (fn [item] (resume-path! (item :path)))})
+        (editor/render! ed*))))
+
+  (defn cmd-run [input]
+    (def args (split-args (string/slice input 1)))
+    (def name (first args))
+    (def cmd (core/reg/get c :commands name))
+    (if (nil? cmd)
+      (print-line! (string (theme/red "unknown command ") input (theme/dim "  (/help)")))
+      (do
+        (editor/erase! ed*)
+        (def r (protect ((cmd :run) c (slice args 1))))
+        (if (r 0)
+          (do
+            (def v (r 1))
+            (def picker? (and (table? v) (= :sessions (v :picker))))
+            (cond
+              (= v :quit) (put st :quit true)
+              picker? (if (st :tty?) (open-session-picker) (resume-latest!))
+              (and v (string? v) (not (empty? v))) (theme/line v)
+              nil)
+            (unless picker? (refresh!)))
+          (theme/line (string (theme/red "! ") (r 1))))
+        (editor/render! ed*))))
+
+  (defn shell-run [cmd]
+    (editor/erase! ed*)
+    (def cwd (or (u/get-in c [:config :cwd]) (os/cwd)))
+    (def p (os/spawn ["/bin/sh" "-c" (string "cd " (u/sh-quote cwd) " && " cmd)]
+                     :p {:out :pipe :err :out}))
+    (def out @"")
+    (while true
+      (def chunk (protect (ev/read (p :out) 4096 nil 120)))
+      (if (or (not (chunk 0)) (nil? (chunk 1))) (break)
+        (buffer/push-string out (chunk 1))))
+    (os/proc-wait p)
+    (def text (string out))
+    (put (c :state) :last-shell text)
+    (when (> (length text) 0)
+      (theme/write (string (theme/dim text)))
+      (def plain (driver/strip-ansi text))
+      (def clipped (u/truncate plain 4000 "\n[truncated]"))
+      (session/append! (c :session) :user
+                       {:content (string "[shell] " cmd "\n" clipped) :shell true})
+      (print-line! (theme/dim "  ↳ recorded in shared context")))
+    (editor/render! ed*))
+
+  (defn start-turn [text]
+    (put st :busy true)
+    (put st :think-chars 0)
+    (put (c :state) :busy true)
+    (put (c :state) :cancelled false)
+    (put st :status "thinking")
+    (put st :t0 (os/time))
+    (editor/render! ed*)
+    (ev/go (fn []
+             (def r (try
+                      [true (core/dispatch c :agent/turn {:input text :opts {:on-effect snap-hook}})]
+                      ([e f]
+                       (when (os/getenv "ONTROP_DEBUG")
+                         (eprint "REPL turn error: " e)
+                         (each fr (debug/stacktrace f 25) (eprint "  " fr)))
+                       [false e])))
+             (put st :busy false)
+             (put st :think-chars 0)
+             (put (c :state) :busy false)
+             (put st :status nil)
+             (editor/erase! ed*)
+             (if (r 0)
+               (theme/line (theme/dim
+                            (string "· " (theme/human-ms (* 1000 (- (os/time) (st :t0))))
+                                    " · " ((r 1) :steps)
+                                    (if (= 1 ((r 1) :steps)) " step" " steps"))))
+               (theme/line (string (theme/red "! ") (r 1))))
+             (refresh!)
+             (editor/render! ed*))))
+
+  (defn submit! [text]
+    (cond
+      (empty? text) nil
+      (= (in text 0) 0x2f) (cmd-run text)
+      (= (in text 0) 0x2c)
+      (do
+        (def res (core/dispatch c :live/eval {:code (string/slice text 1)}))
+        (print-line! (if (res :ok)
+                       (string (theme/dim "=> ") (res :value))
+                       (theme/red (string "! " (res :error))))))
+      (= (in text 0) 0x21) (shell-run (string/slice text 1))
+      (st :busy)
+      (do
+        (array/push ((c :state) :steer) text)
+        (print-line! (theme/dim "  ↑ queued as steering input")))
+      (start-turn text)))
+
+  (refresh!)
+  (def ch (ev/chan 128))
+  (def tty? (driver/tty?))
+  (put st :tty? tty?)
+  (theme/setup-color! {:color (and tty? (not= false (u/get-in c [:config :color] true)))})
+  (when tty? (driver/raw!) (driver/ensure-width))
+  (def cat (driver/start-input ch))
+  (try
+    (do
+      (when (and tty? (core/handled? c :ui/banner))
+        (core/dispatch c :ui/banner {:text "ontrop"}))
+      (editor/render! ed*)
+      (ev/go (fn []
+               (while (not (st :quit))
+                 (ev/sleep 0.12)
+                 (when (and (st :busy) (st :status) (not (st :streaming)))
+                   (put st :frame (inc (st :frame)))
+                   (editor/render! ed*)))))
+      (while (not (st :quit))
+        (def key (ev/take ch))
+        (if (or (= key :eof) (nil? key))
+          (put st :quit true)
+          (do
+            (def action (editor/handle! ed* key))
+            (cond
+              (= action :submit) (submit! (editor/submit! ed*))
+              (= action :eof) (put st :quit true)
+              (= action :cancel) (do
+                                   (if (st :busy)
+                                     (do
+                                       (put (c :state) :cancelled true)
+                                       (when (core/handled? c :llm/abort)
+                                         (protect (core/dispatch c :llm/abort @{})))
+                                       (print-line! (theme/dim "  cancel requested")))
+                                     (print-line! (theme/dim "  ^C")))
+                                   (editor/render! ed*))
+              :else (editor/render! ed*))))))
+    ([e f]
+     (put st :quit true)
+     (driver/restore!)
+     (eprint "repl error: " e)
+     (each fr (debug/stacktrace f 20) (eprint "  " fr))))
+  (put st :quit true)
+  (editor/save-history! ed* (paths/history))
+  (driver/restore!)
+  (protect (os/proc-kill cat true))
+  (when tty? (theme/line (theme/dim "bye")))
+  st)
+
+(defn init! [ctx]
+  (core/handle ctx :app/start
+               (fn [payload next ctx]
+                 (def o (payload :opts))
+                 (if (= :repl (o :mode))
+                   (run-repl ctx o)
+                   (next payload))))
+  nil)

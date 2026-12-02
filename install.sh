@@ -109,11 +109,6 @@ SRC="$TMP/ontrop-$VER-macos-$ARCH/$BIN"
 mkdir -p "$PREFIX/bin"
 install -m 755 "$SRC" "$PREFIX/bin/$BIN"
 xattr -d com.apple.quarantine "$PREFIX/bin/$BIN" 2>/dev/null || true
-if [ -d "$TMP/ontrop-$VER-macos-$ARCH/src" ]; then
-  mkdir -p "$PREFIX/share/ontrop"
-  rm -rf "$PREFIX/share/ontrop/src"
-  cp -R "$TMP/ontrop-$VER-macos-$ARCH/src" "$PREFIX/share/ontrop/src"
-fi
 
 BINPATH="$PREFIX/bin/$BIN"
 say ""

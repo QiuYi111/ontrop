@@ -1,11 +1,12 @@
-# run.janet -- run every test file in its own Janet process and summarize.
-#
-#   janet tests/run.janet
-#
-# Each test file is standalone (`janet tests/test-x.janet`), which keeps the
-# suite honest: no shared global state can hide a bug in module initialization.
+# run.janet -- run every E2E test suite in its own Janet process and summarize.
 
-(import ../src/ontrop/util :as u)
+(import ../src/kernel/util :as u)
+
+(def janet-bin
+  (or (os/getenv "JANET")
+      (if (os/stat ".build/janet-1.43.1/build/janet" :mode)
+        ".build/janet-1.43.1/build/janet"
+        "janet")))
 
 (def skip @["harness.janet" "run.janet"])
 
@@ -20,7 +21,7 @@
 
 (each f files
   (def path (string "tests/" f))
-  (def p (os/spawn ["janet" path] :p {:out :pipe :err :out}))
+  (def p (os/spawn [janet-bin path] :p {:out :pipe :err :out}))
   (def out @"")
   (while true
     (def chunk (ev/read (p :out) 65536))

@@ -1,49 +1,38 @@
-# effects-demo.janet -- the micro-Cordis in ~60 lines.
+# effects-demo.janet -- 4-primitive Live Janet + Scope in ~55 lines.
 #
-#   janet examples/effects-demo.janet
-#
-# Shows: nothing is privileged; every capability is a reversible mount, and an
-# unmount leaves the harness with exactly the authority it had before.
+#   .build/janet-1.43.1/build/janet examples/effects-demo.janet
 
-(import ../src/ontrop/harness :as h)
-(import ../src/ontrop/effects :as e)
-(import ../src/ontrop/util :as u)
+(import ../src/kernel/core :as core)
+(import ../src/kernel/effects :as e)
 
-(def ctx (h/make-harness))
+(def ctx (core/make-ctx))
 
 (defn rule [title]
   (print (string "\n" title))
   (print (string/repeat "-" (length title))))
 
-(rule "1. mount a plugin: tool + interceptor + service")
-(def plugin
-  {:name :demo
-   :version 1
-   :description "a tool, an interceptor and a service"
-   :setup
-   (fn [ctx]
-     (h/add-tool ctx
+(rule "1. load a scope: tool + interceptor + late-bound defun + advice!")
+(core/scope :demo
+  (core/defun calc [a b] (+ a b))
+  (core/advice! 'calc (fn [orig a b] (* 10 (orig a b))))
+  (core/reg/add! ctx :tools
                  {:name "add"
                   :description "add two numbers"
                   :parameters {:type "object" :properties @{}}
-                  :fn (fn [args ctx] (+ (args :a) (args :b)))})
-     (h/handle ctx :tool/exec
-               (fn [payload next ctx]
+                  :fn (fn [args _] (calc (args :a) (args :b)))}
+                 "add")
+  (core/handle ctx :tool/exec
+               (fn [payload _ c]
                  (def call (payload :call))
-                 (def t (h/tool ctx (call :name)))
-                 ((t :fn) (call :arguments) ctx)))
-     (h/intercept ctx :tool/exec
-                  (fn [payload next ctx]
+                 (def t (core/reg/get c :tools (call :name)))
+                 ((t :fn) (call :arguments) c)))
+  (core/intercept ctx :tool/exec
+                  (fn [payload next _]
                     (def call (payload :call))
-                    (def out (next payload))
-                    (string "audited[" (call :name) "] " out)))
-     (h/handle ctx :greet (fn [payload next ctx] (string "hello " payload)))
-     (h/provide ctx :answer 42)
-     nil)})
+                    (string "audited[" (call :name) "] " (next payload))))
+  (core/handle ctx :greet (fn [payload _ _] (string "hello " payload))))
 
-(h/mount ctx plugin)
-(print "tools:    " (string/join (h/tool-names ctx) ", "))
-(print "service:  " (h/service ctx :answer))
+(print "tools:    " (string/join (map string (core/reg/keys ctx :tools)) ", "))
 (print "effects:  " (string/join (map string (sort (keys (ctx :handlers)))) ", "))
 
 (rule "2. call the tool through the effect chain")
@@ -62,16 +51,9 @@
 (print "suspended at: " (if (tuple? first-pause) (first-pause 1) first-pause))
 (print "resumed with: " (e/run-fiber ctx f2 {:initial "injected"}))
 
-(rule "4. unmount: LIFO cleanup, zero residue")
-(h/unmount ctx :demo)
-(print "tools:    " (if (empty? (h/tool-names ctx)) "(none)" (string/join (h/tool-names ctx) ", ")))
-(print "service:  " (h/service ctx :answer))
-(def g (protect (h/dispatch ctx :greet "x")))
-(print "greet:    " (if (g 0) (g 1) (g 1)))
-
-(rule "5. proof that there is no privileged kernel")
-(def r (protect (h/dispatch ctx :llm/complete @{})))
-(print "dispatching :llm/complete on a bare harness -> " (r 1))
-(print "\nthe loop is just a function that emits effect tuples; remove every")
-(print "plugin and the agent cannot even talk to a model. that is the whole")
-(print "architecture.")
+(rule "4. dispose!: token-based cleanup, zero residue")
+(core/dispose! :demo)
+(def tn (map string (core/reg/keys ctx :tools)))
+(print "tools:    " (if (empty? tn) "(none)" (string/join tn ", ")))
+(def g (protect (core/dispatch ctx :greet "x")))
+(print "greet:    " (g 1))

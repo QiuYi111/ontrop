@@ -1,23 +1,21 @@
-# jpm project: `jpm build` produces a single self-contained `ontrop` binary
-# (Janet image + modules embedded), `jpm test` runs the suite.
+# Janet project metadata for ontrop.
 (declare-project
   :name "ontrop"
-  :description "A minimal self-evolving agent in Janet: micro-Cordis effects, native codemode sandbox, execution-state time travel, evidence-first evolution."
-  :version "0.4.2"
+  :description "Emacs for AI Agents: sub-1 MB live Janet Lisp image with scope/dispose! and Fiber time-travel."
+  :version "0.6.0"
   :license "MIT")
 
-(declare-executable
-  :name "ontrop"
-  :entry "src/main.janet"
-  :cflags @["-Os"]
-  :install true)
+(task "assets" "Pack src/ into src/kernel/embedded_assets.janet"
+  (shell "python3 tools/embed.py"))
 
-(task "assets" "Embed web/index.html into src/ontrop/web_assets.janet"
-  (shell "janet tools/embed.janet"))
+(task "build" "Build single-file ontrop binary"
+  (shell "sh tools/build.sh"))
 
-(task "test" "Run the test suite"
-  (shell "janet tests/run.janet"))
+(task "test" "Run the E2E test suite"
+  (shell ".build/janet-1.43.1/build/janet tests/run.janet"))
 
-(task "demo" "Run the offline demos"
-  (shell "janet examples/time-travel.janet")
-  (shell "janet examples/self-evolve.janet"))
+(task "demo" "Run offline demos"
+  (shell ".build/janet-1.43.1/build/janet examples/effects-demo.janet")
+  (shell ".build/janet-1.43.1/build/janet examples/time-travel.janet")
+  (shell ".build/janet-1.43.1/build/janet examples/world-time-travel.janet")
+  (shell ".build/janet-1.43.1/build/janet examples/self-evolve.janet"))
