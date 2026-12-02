@@ -1,6 +1,6 @@
 # ontrop
 
-**A 0.98 MiB live-programmable coding agent in Janet Lisp.**
+**A 0.97 MiB live-programmable coding agent in Janet Lisp.**
 
 > *Ordinary agents use tools to finish tasks. `ontrop` treats itself as rollbackable data.*
 
@@ -11,8 +11,8 @@ informally-specified, 200 MB reimplementation of half of Lisp.
 ontrop skips the middleman.
 ```
 
-**One single binary (`1,027,616 B`) carrying its own compressed source tree.**
-Starts in **4.5 ms**. Idles at **6.1 MB RSS**. No Node, no Python, no Docker, no build step.
+**One single binary (`1,014,632 B`) carrying its own compressed source tree.**
+Starts in **11.7 ms**. Idles at **6.0 MB RSS**. No Node, no Python, no Docker, no build step.
 
 ```bash
 # macOS (Homebrew)
@@ -31,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/QiuYi111/ontrop/main/install.sh | s
 
 ### 1. Carry its own DNA — and rewrite its own runtime live
 
-Most coding agents are sealed applications with a plugin API bolted onto the side. `ontrop` compresses its entire `src/` tree with DEFLATE right inside the 0.98 MiB binary and wires it straight into Janet's native `module/loaders`.
+Most coding agents are sealed applications with a plugin API bolted onto the side. `ontrop` compresses its entire `src/` tree with DEFLATE right inside the 0.97 MiB binary and wires it straight into Janet's native `module/loaders`.
 
 Anywhere you drop the binary, both you (`, (source "mods/core/agent-loop.janet")`) and the model read the exact running implementation — zero guesswork. Because the harness is built on `defun / advice!`, `scope / dispose!`, and yielded effects, rewriting core agent behavior takes 6 lines of plain Janet (`examples/candidates/context-trim.janet`) — no compile step, no restart:
 
@@ -79,7 +79,7 @@ Full-screen TUIs put the agent behind glass and break native terminal scrollback
 | :--- | :--- | :--- |
 | **Reversibility** | **Claude Code `/rewind`**: automatic prompt-boundary undo for chat + built-in file edits (zero friction for daily coding, blind to `bash` side effects & mid-turn stack) | **Execution-level Mind + World**: mid-turn Fiber continuation + temporary-index `git write-tree` (tracks `bash` mutations; supports counterfactual branching & programmatic replay) |
 | **Live extension** | **Pi**: fixed core + fast `jiti` TS hooks (`/reload` rebuilds extensions). **DSH**: Cordis IoC plugin server (broad UI/service plugins; core/dependency changes cascade or restart) | **Live Lisp microkernel**: late-bound `defun` / `advice!`, `scope / dispose!` surgical unload, `yield` effect interception, and embedded `src/` inside one binary |
-| **Footprint** | Node / Electron / Go / Rust runtimes (`50–200+ MB`) | **< 1 MiB binary, ~4.5 ms cold start, ~6 MB idle RSS** — light enough to run as a mod-loaded `shell-first` Eshell inside any terminal (`tmux` / Ghostty) |
+| **Footprint** | Node / Electron / Go / Rust runtimes (`50–200+ MB`) | **< 1 MiB binary, ~11.7 ms cold start, ~6.0 MB idle RSS** — light enough to run as a mod-loaded `shell-first` Eshell inside any terminal (`tmux` / Ghostty) |
 
 ---
 
@@ -96,14 +96,14 @@ For **harness-level RSI research**, these primitives separate **mechanism** (emb
 
 ---
 
-## Measured (0.6.1, macOS arm64)
+## Measured (0.6.4, macOS arm64)
 
 | Metric | Value |
 | :--- | :--- |
-| Single binary (with compressed `src/` inside) | **0.98 MiB** (`1,027,616 B`) |
-| Cold start (`ontrop --version`, median of 30) | **4.5 ms** |
-| First REPL prompt (PTY, median of 5) | **23.1 ms** |
-| Idle REPL memory (RSS) | **6.1 MB** |
+| Single binary (with compressed `src/` inside) | **0.97 MiB** (`1,014,632 B`) |
+| Cold start (`ontrop --version`, median of 30) | **11.7 ms** |
+| First REPL prompt (PTY, median of 5) | **47.2 ms** |
+| Idle REPL memory (RSS) | **6.0 MB** |
 | Peak memory during a turn (RSS) | **11.9 MB** |
 
 Reproduce locally with `python3 tools/bench.py` (offline, no API key required).
@@ -158,7 +158,7 @@ sh tools/build.sh
 
 ## Honest Boundaries
 
-- **Delegates HTTPS to system `curl`.** The 0.98 MiB binary does not bundle a TLS stack or `libc`.
+- **Delegates HTTPS to system `curl`.** The 0.97 MiB binary does not bundle a TLS stack or `libc`.
 - **Live mods run with your permissions.** Just like `~/.emacs` or shell scripts, `~/.ontrop/mods/` has full access to your environment. Use `--no-evolve` for read-only mode or `--safe` to boot without user mods.
 - **Safety rails, not magic intelligence.** Trial tests and regressions catch broken edits; they do not prove unbounded self-improvement.
 - **Snapshots freeze the VM and git tree, not the outside world.** External APIs, databases, and background processes cannot be rewound.
