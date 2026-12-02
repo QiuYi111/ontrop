@@ -70,4 +70,4 @@ JSON
 ( cd "$PKG" && npm pack --pack-destination "$OUT" >/dev/null )
 TGZ="$OUT/ontrop-$VERSION.tgz"
 printf 'built %s (%s bytes)\n' "$TGZ" "$(wc -c < "$TGZ" | tr -d ' ')"
-printf 'publish with: npm publish %s\n' "$TGZ"
+printf 'publish with: npm publish ./dist-npm/ontrop-%s.tgz\n' "$VERSION"
