@@ -37,100 +37,43 @@
 (import ./mods/frontends/cli :as fe-cli)
 (import ./mods/frontends/jsonrpc :as fe-json)
 
-(def VERSION "0.6.6")
+(def VERSION "0.6.7")
+
+(defmacro- register-mods! [& pairs]
+  (def env (curenv))
+  (def forms @['do])
+  (each [mod-name prefix] (partition 2 pairs)
+    (def kv @[])
+    (eachp [k v] env
+      (when (and (symbol? k) (string/has-prefix? prefix (string k)) (table? v) (has-key? v :value))
+        (def sym (symbol (string/slice (string k) (length prefix))))
+        (array/push kv ~(quote ,sym))
+        (array/push kv (if (v :macro) ~@{:macro true :value ,k} k))))
+    (array/push forms ~(sources/register-module! ,mod-name (table ,;kv))))
+  (tuple ;forms))
 
 (defn- register-kernel-modules! []
   (when (empty? sources/registered-modules)
-    (sources/register-module! "kernel/core"
-                              @{'scope @{:macro true :value core/scope}
-                                'defun @{:macro true :value core/defun}
-                                'dispose! @{:value core/dispose!}
-                                'on-dispose! @{:value core/on-dispose!}
-                                'active-scopes @{:value core/active-scopes}
-                                'call @{:value core/call}
-                                'register-fn! @{:value core/register-fn!}
-                                'advice! @{:value core/advice!}
-                                'revert! @{:value core/revert!}
-                                'list-fns @{:value core/list-fns}
-                                'fn-bindings @{:value core/fn-bindings}
-                                'make-ctx @{:value core/make-ctx}
-                                'clone-ctx @{:value core/clone-ctx}
-                                'handle @{:value core/handle}
-                                'intercept @{:value core/intercept}
-                                'handled? @{:value core/handled?}
-                                'dispatch @{:value core/dispatch}
-                                'reg/add! @{:value core/reg/add!}
-                                'reg/get @{:value core/reg/get}
-                                'reg/list @{:value core/reg/list}
-                                'reg/keys @{:value core/reg/keys}
-                                'describe @{:value core/describe}})
-    (sources/register-module! "kernel/effects"
-                              @{'emit @{:value effects/emit}
-                                'run-fiber @{:value effects/run-fiber}
-                                'spawn @{:value effects/spawn}})
-    (sources/register-module! "kernel/util"
-                              @{'get-in @{:value u/get-in}
-                                'one-line @{:value u/one-line}
-                                'truncate @{:value u/truncate}
-                                'uid @{:value u/uid}
-                                'home @{:value u/home}
-                                'expand-home @{:value u/expand-home}
-                                'sh-quote @{:value u/sh-quote}
-                                'ensure-dir @{:value u/ensure-dir}
-                                'read-file @{:value u/read-file}
-                                'write-file @{:value u/write-file}
-                                'append-file @{:value u/append-file}
-                                'ago @{:value u/ago}
-                                'lines @{:value u/lines}
-                                'keywordize @{:value u/keywordize}
-                                'content-hash @{:value u/content-hash}
-                                'token-estimate @{:value u/token-estimate}
-                                'iso-time @{:value u/iso-time}
-                                'format-bytes @{:value u/format-bytes}
-                                'file-size @{:value u/file-size}
-                                'paint @{:value u/paint}})
-    (sources/register-module! "kernel/paths"
-                              @{'config-home @{:value paths/config-home}
-                                'data-home @{:value paths/data-home}
-                                'config-file @{:value paths/config-file}
-                                'mods-dir @{:value paths/mods-dir}
-                                'init-file @{:value paths/init-file}
-                                'sessions @{:value paths/sessions}
-                                'snapshots @{:value paths/snapshots}
-                                'history @{:value paths/history}
-                                'skills @{:value paths/skills}
-                                'instructions-file @{:value paths/instructions-file}})
-    (sources/register-module! "kernel/json"
-                              @{'encode @{:value json/encode}
-                                'decode @{:value json/decode}
-                                'decode-prefix @{:value json/decode-prefix}
-                                'get-in @{:value json/get-in}
-                                'null @{:value json/null}})
-    (sources/register-module! "kernel/sources"
-                              @{'list-files @{:value sources/list-files}
-                                'list-assets @{:value sources/list-assets}
-                                'read @{:value sources/read}
-                                'find @{:value sources/find}})
-    (sources/register-module! "kernel/env"
-                              @{'make-live-env @{:value env/make-live-env}
-                                'eval-source @{:value env/eval-source}})
-    (sources/register-module! "kernel/snapshot"
-                              @{'take @{:value snap/take}
-                                'load @{:value snap/load}
-                                'resume @{:value snap/resume}
-                                'list-snapshots @{:value snap/list-snapshots}
-                                'describe @{:value snap/describe}})
-    (sources/register-module! "kernel/mods"
-                              @{'mods-dir @{:value mods/mods-dir}
-                                'init-file @{:value mods/init-file}
-                                'mod-path @{:value mods/mod-path}
-                                'load-mod! @{:value mods/load-mod!}
-                                'save-mod! @{:value mods/save-mod!}
-                                'unload-mod! @{:value mods/unload-mod!}
-                                'disable-mod! @{:value mods/disable-mod!}
-                                'rollback-mod! @{:value mods/rollback-mod!}
-                                'list-mods @{:value mods/list-mods}
-                                'boot-load! @{:value mods/boot-load!}}))
+    (register-mods!
+      "kernel/core" "core/"
+      "kernel/effects" "effects/"
+      "kernel/util" "u/"
+      "kernel/paths" "paths/"
+      "kernel/json" "json/"
+      "kernel/sources" "sources/"
+      "kernel/env" "env/"
+      "kernel/snapshot" "snap/"
+      "kernel/mods" "mods/"
+      "mods/core/config" "config/"
+      "mods/core/sandbox" "sandbox/"
+      "mods/core/context" "context/"
+      "mods/core/instructions" "instructions/"
+      "mods/core/skills" "skills/"
+      "mods/core/agent-loop" "agent-loop/"
+      "mods/repl/live" "live/"
+      "mods/repl/theme" "tui-theme/"
+      "mods/repl/picker" "tui-picker/"
+      "mods/repl/prompt-line" "tui-prompt/"))
   (sources/install-module-loader!))
 
 (def usage-text

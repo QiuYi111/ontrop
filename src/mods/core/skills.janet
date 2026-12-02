@@ -87,6 +87,14 @@
     (reverse (slice chain 0 (inc root-idx)))
     @[cwd]))
 
+(defn- put-skill!
+  "Store skill entry while preserving :builtin status across overrides."
+  [by-name entry]
+  (def prev (get by-name (entry :name)))
+  (when (and prev (prev :builtin) (nil? (entry :builtin)))
+    (put entry :builtin true))
+  (put by-name (entry :name) entry))
+
 (defn- scan-fs-dir [root scope by-name]
   (def ar (u/expand-home root))
   (when (= :directory (os/stat ar :mode))
@@ -110,14 +118,14 @@
               (= :file (os/stat (string sdir "/mod.janet") :mode)) (string sdir "/mod.janet")
               (= :file (os/stat (string sdir "/plugin.janet") :mode)) (string sdir "/plugin.janet")
               nil))
-          (put by-name name
-               @{:name name
-                 :description desc
-                 :scope scope
-                 :source :fs
-                 :path smd
-                 :dir sdir
-                 :mod-path mod-path}))))))
+          (put-skill! by-name
+                      @{:name name
+                        :description desc
+                        :scope scope
+                        :source :fs
+                        :path smd
+                        :dir sdir
+                        :mod-path mod-path}))))))
 
 (defn- scan-embedded [by-name]
   (def r (protect (sources/list-assets "skills/")))
@@ -130,15 +138,16 @@
         (def parsed (parse-skill-md txt))
         (def meta (parsed :meta))
         (def name (or (let [n (meta "name")] (when (and n (not (empty? n))) n)) dir-name))
-        (put by-name name
-             @{:name name
-               :description (or (meta "description") "")
-               :scope :builtin
-               :source :embedded
-               :asset-path rel
-               :path (string "src/" rel)
-               :dir nil
-               :mod-path nil})))))
+        (put-skill! by-name
+                    @{:name name
+                      :description (or (meta "description") "")
+                      :scope :builtin
+                      :builtin true
+                      :source :embedded
+                      :asset-path rel
+                      :path (string "src/" rel)
+                      :dir nil
+                      :mod-path nil})))))
 
 (core/defun discover
   "Return sorted array of discovered skills (higher-precedence sources override same name)."
@@ -160,10 +169,10 @@
   (each spec (core/reg/list ctx :skills)
     (when-let [n (spec :name)]
       (def sname (string n))
-      (put by-name sname
-           (merge @{:scope :registry :source :registry :description ""}
-                  spec
-                  {:name sname}))))
+      (put-skill! by-name
+                  (merge @{:scope :registry :source :registry :description ""}
+                         spec
+                         {:name sname}))))
 
   (sort-by |($ :name) (values by-name)))
 
@@ -382,7 +391,7 @@
 (core/defun render-builtin
   "Render static built-in ontrop skills (bodies inlined into cached prefix)."
   [ctx]
-  (def builtins (filter |(= :builtin ($ :scope)) (discover ctx)))
+  (def builtins (filter |($ :builtin) (discover ctx)))
   (when (not (empty? builtins))
     (def parts (map |(string/trim (skill-body $)) builtins))
     (string/join (filter |(not (empty? $)) parts) "\n\n")))
@@ -390,7 +399,7 @@
 (core/defun render-external
   "Render dynamic recommended external skills index."
   [ctx]
-  (def ext (filter |(not= :builtin ($ :scope)) (discover ctx)))
+  (def ext (filter |(not ($ :builtin)) (discover ctx)))
   (when (not (empty? ext))
     (def active (mounted-map ctx))
     (def sel (select ctx ext))

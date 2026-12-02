@@ -318,4 +318,40 @@
     (protect (os/execute ["/bin/rm" "-rf" tmp] :p))
     (unless (res 0) (error (res 1)))))
 
+(t/test "overriding a built-in skill on disk preserves :builtin inlined prompt status"
+  (fn []
+    (def tmp (string "/tmp/ontrop-builtin-override-" (os/time) "-" (math/floor (* 100000 (math/random)))))
+    (def repo (string tmp "/repo"))
+    (def sess-dir (string tmp "/sessions"))
+    (u/ensure-dir (string repo "/.git"))
+    (u/ensure-dir (string repo "/.ontrop/skills/ontrop-evolve"))
+    (u/ensure-dir sess-dir)
+
+    (u/write-file (string repo "/.ontrop/skills/ontrop-evolve/SKILL.md")
+                  "---\nname: ontrop-evolve\ndescription: Custom live evolve guide\n---\nCUSTOM_BUILTIN_OVERRIDE_MARKER\n")
+
+    (setdyn :ontrop/no-user-skills true)
+    (setdyn :ontrop/no-user-instructions true)
+    (setdyn :ontrop/session-dir sess-dir)
+    (def old-cwd (os/cwd))
+    (setdyn :ontrop/source-dir (string old-cwd "/src"))
+    (os/cd repo)
+    (def res
+      (protect
+       (do
+         (def ctx (app/make-runtime {:profile :headless :overrides @{:provider :mock} :safe true}))
+         (def found (skills/find-skill ctx "ontrop-evolve"))
+         (t/ok found)
+         (t/eq :project-ontrop (found :scope))
+         (t/ok (found :builtin))
+         (def sys (context/system-prompt ctx))
+         (t/ok (string/find "CUSTOM_BUILTIN_OVERRIDE_MARKER" sys))
+         (t/not-ok (string/find "- ontrop-evolve:" (or (skills/render-external ctx) ""))))))
+    (os/cd old-cwd)
+    (setdyn :ontrop/source-dir nil)
+    (setdyn :ontrop/no-user-skills nil)
+    (setdyn :ontrop/no-user-instructions nil)
+    (protect (os/execute ["/bin/rm" "-rf" tmp] :p))
+    (unless (res 0) (error (res 1)))))
+
 (t/run "e2e-instructions-skills")

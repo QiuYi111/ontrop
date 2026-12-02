@@ -167,6 +167,9 @@
 (defn register-module!
   "Register a pre-loaded module export table under `key` (e.g. \"kernel/core\")."
   [key exports]
+  (eachp [k v] exports
+    (unless (and (table? v) (or (has-key? v :value) (has-key? v :macro)))
+      (put exports k @{:value v})))
   (put registered-modules key exports)
   exports)
 
