@@ -152,6 +152,14 @@
                    (string/join lines "\n")))}
           :shell-ring)
 
+(intercept ctx :ui/banner
+           (fn [payload next c]
+             (if ((c :state) :shell-first/on)
+               (do
+                 (print-msg! c (string "\e[1;32montrop\e[0m\e[38;2;108;112;134m · AI Eshell (shell-first)\e[0m"))
+                 (print-msg! c "\e[38;2;108;112;134m  /help 命令   ,expr 求值   # word   @补全   ^O 展开\e[0m"))
+               (next payload))))
+
 (intercept ctx :repl/submit
            (fn [payload next c]
              (def s (string/trim (or (payload :text) "")))
@@ -159,7 +167,8 @@
                (not ((c :state) :shell-first/on)) (next payload)
                (or (empty? s) (= (in s 0) 0x2f) (= (in s 0) 0x2c)) (next payload)
                (= (in s 0) 0x21) (run-shell! c (string/trim (string/slice s 1)))
-               (= (in s 0) 0x3f) (next {:text (string/trim (string/slice s 1))})
+               (or (= (in s 0) 0x23) (= (in s 0) 0x3f))
+               (next {:text (string/trim (string/slice s 1))})
                (handle-builtin! c s) nil
                (shell-like? s) (run-shell! c s)
                (next payload))))

@@ -192,7 +192,8 @@
       (do
         (def ctx (app/make-runtime {:profile :repl
                                     :overrides @{:provider :mock :cwd (string tmp "/work")
-                                                 :mock-script @[{:content "saw hi-eshell"}]}
+                                                 :mock-script @[{:content "saw hi-eshell"}
+                                                                {:content "hash-ok"}]}
                                     :safe true}))
         (def src (u/read-file (string old-cwd "/examples/shell-first.janet")))
         (def r (mods/save-mod! ctx "shell-first" src))
@@ -228,10 +229,12 @@
         (t/ok (string/find "echo hi-eshell" sys))
         (t/ok (string/find "hi-eshell" sys))
 
-        # 3. Natural language routes to LLM
+        # 3. Natural language and `# ...` route to LLM (even if starting with a shell command)
         (def chat-res (core/dispatch ctx :repl/submit {:text "刚才输出了啥？"}))
         (t/eq 1 llm-calls)
         (t/eq "saw hi-eshell" (chat-res :content))
+        (core/dispatch ctx :repl/submit {:text "# echo 为什么"})
+        (t/eq 2 llm-calls)
 
         # 4. /disable removes shell-first cleanly
         (mods/disable-mod! "shell-first")
