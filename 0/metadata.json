@@ -1,0 +1,51 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M8VAPMZCV5Z9HETWP41WZ0DW",
+  "session_id": "1e79a2e6-0c04-4835-98ef-4445e6c96c06",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-02T12:12:08.606738Z",
+  "branch": "main",
+  "checkpoints_count": 8,
+  "save_step_count": 6,
+  "files_touched": [
+    "src/kernel/embedded_assets.janet",
+    "src/kernel/mods.janet",
+    "src/mods/repl/commands.janet",
+    "src/skills/ontrop-evolve/SKILL.md",
+    "tests/e2e-mods-persist.janet"
+  ],
+  "agent": "Antigravity",
+  "model": "",
+  "turn_id": "a12c4ab72feb",
+  "token_usage": {
+    "input_tokens": 2133311,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 17700098,
+    "output_tokens": 91297,
+    "api_call_count": 95
+  },
+  "session_token_usage": {
+    "input_tokens": 14061642,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 169391240,
+    "output_tokens": 934286,
+    "api_call_count": 648
+  },
+  "redaction": {
+    "replacements": 5,
+    "layers": {
+      "betterleaks": 2,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 3,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 60
+  }
+}
