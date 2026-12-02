@@ -152,7 +152,7 @@
           (theme/line (string (theme/red "! ") (r 1))))
         (editor/render! ed*))))
 
-  (defn shell-run [cmd]
+  (defn shell-run [cmd &opt opts]
     (editor/erase! ed*)
     (def cwd (or (u/get-in c [:config :cwd]) (os/cwd)))
     (def p (os/spawn ["/bin/sh" "-c" (string "cd " (u/sh-quote cwd) " && " cmd)]
@@ -162,17 +162,21 @@
       (def chunk (protect (ev/read (p :out) 4096 nil 120)))
       (if (or (not (chunk 0)) (nil? (chunk 1))) (break)
         (buffer/push-string out (chunk 1))))
-    (os/proc-wait p)
+    (def code (os/proc-wait p))
     (def text (string out))
     (put (c :state) :last-shell text)
     (when (> (length text) 0)
       (theme/write (string (theme/dim text)))
-      (def plain (driver/strip-ansi text))
-      (def clipped (u/truncate plain 4000 "\n[truncated]"))
-      (session/append! (c :session) :user
-                       {:content (string "[shell] " cmd "\n" clipped) :shell true})
-      (print-line! (theme/dim "  ↳ recorded in shared context")))
-    (editor/render! ed*))
+      (unless (and opts (opts :quiet-record))
+        (def plain (driver/strip-ansi text))
+        (def clipped (u/truncate plain 4000 "\n[truncated]"))
+        (session/append! (c :session) :user
+                         {:content (string "[shell] " cmd "\n" clipped) :shell true})
+        (print-line! (theme/dim "  ↳ recorded in shared context"))))
+    (when (and (not= 0 code) opts (opts :show-exit))
+      (theme/line (theme/red (string "  ✗ exit " code))))
+    (editor/render! ed*)
+    {:code code :out text :cmd cmd})
 
   (defn start-turn [text]
     (put st :busy true)
@@ -204,7 +208,7 @@
              (refresh!)
              (editor/render! ed*))))
 
-  (defn submit! [text]
+  (defn default-submit! [text]
     (cond
       (empty? text) nil
       (= (in text 0) 0x2f) (cmd-run text)
@@ -220,6 +224,14 @@
         (array/push ((c :state) :steer) text)
         (print-line! (theme/dim "  ↑ queued as steering input")))
       (start-turn text)))
+
+  (put st :handlers
+       @{:shell (fn [p] (shell-run (p :cmd) p))
+         :print (fn [p] (print-line! (p :text)))
+         :submit (fn [p] (default-submit! (p :text)))})
+
+  (defn submit! [text]
+    (core/dispatch c :repl/submit {:text text}))
 
   (refresh!)
   (def ch (ev/chan 128))
@@ -264,6 +276,7 @@
      (eprint "repl error: " e)
      (each fr (debug/stacktrace f 20) (eprint "  " fr))))
   (put st :quit true)
+  (put st :handlers nil)
   (editor/save-history! ed* (paths/history))
   (driver/restore!)
   (protect (os/proc-kill cat true))
@@ -271,6 +284,18 @@
   st)
 
 (defn init! [ctx]
+  (core/handle ctx :repl/shell
+               (fn [p _ c]
+                 (when-let [f (u/get-in c [:state :repl/state :handlers :shell])]
+                   (f p))))
+  (core/handle ctx :repl/print
+               (fn [p _ c]
+                 (when-let [f (u/get-in c [:state :repl/state :handlers :print])]
+                   (f p))))
+  (core/handle ctx :repl/submit
+               (fn [p _ c]
+                 (when-let [f (u/get-in c [:state :repl/state :handlers :submit])]
+                   (f p))))
   (core/handle ctx :app/start
                (fn [payload next ctx]
                  (def o (payload :opts))

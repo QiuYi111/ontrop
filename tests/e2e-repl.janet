@@ -3,8 +3,10 @@
 (import ./harness :as t)
 (import ../src/kernel/util :as u)
 (import ../src/kernel/core :as core)
+(import ../src/kernel/mods :as mods)
 (import ../src/main :as app)
 (import ../src/mods/core/session :as session)
+(import ../src/mods/core/context :as context)
 (import ../src/mods/repl/driver :as driver)
 (import ../src/mods/repl/picker :as picker)
 (import ../src/mods/repl/commands :as commands)
@@ -175,5 +177,72 @@
     (t/eq nil (string/find "nil called with" out))
     (t/eq nil (string/find "repl error:" out))
     (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
+
+(t/test "examples/shell-first.janet turns ontrop into an AI Eshell and cleans up on /disable"
+  (fn []
+    (def tmp (string "/tmp/ontrop-eshell-e2e-" (os/time) "-" (math/floor (* 100000 (math/random)))))
+    (def sub (string tmp "/work/sub"))
+    (u/ensure-dir sub)
+    (u/ensure-dir (string tmp "/mods"))
+    (u/ensure-dir (string tmp "/sessions"))
+    (setdyn :ontrop/mods-dir (string tmp "/mods"))
+    (setdyn :ontrop/session-dir (string tmp "/sessions"))
+    (def old-cwd (os/cwd))
+    (try
+      (do
+        (def ctx (app/make-runtime {:profile :repl
+                                    :overrides @{:provider :mock :cwd (string tmp "/work")
+                                                 :mock-script @[{:content "saw hi-eshell"}]}
+                                    :safe true}))
+        (def src (u/read-file (string old-cwd "/examples/shell-first.janet")))
+        (def r (mods/save-mod! ctx "shell-first" src))
+        (t/eq true (r :ok))
+        (t/ok (core/reg/get ctx :commands "shell"))
+        (t/ok (string/find "sh work" (prompt-line/render ctx)))
+
+        # Wire lightweight :repl/state :handlers like run-repl
+        (var llm-calls 0)
+        (put (ctx :state) :repl/state
+             @{:handlers
+               @{:shell (fn [p]
+                          (def proc (os/spawn ["/bin/sh" "-c" (string "cd " (u/sh-quote (os/cwd)) " && " (p :cmd))]
+                                              :p {:out :pipe :err :out}))
+                          (def buf @"")
+                          (while true (def c (ev/read (proc :out) 4096)) (if (nil? c) (break) (buffer/push-string buf c)))
+                          {:code (os/proc-wait proc) :out (string buf) :cmd (p :cmd)})
+                 :print (fn [_] nil)
+                 :submit (fn [p]
+                           (++ llm-calls)
+                           (core/dispatch ctx :agent/turn {:input (p :text)}))}})
+
+        # 1. Bare shell command + stateful cd + export run locally without LLM
+        (core/dispatch ctx :repl/submit {:text "echo hi-eshell"})
+        (core/dispatch ctx :repl/submit {:text "cd sub"})
+        (t/eq (os/realpath sub) (os/realpath (os/cwd)))
+        (core/dispatch ctx :repl/submit {:text "export MY_ESHELL_VAR=ok-42"})
+        (t/eq "ok-42" (os/getenv "MY_ESHELL_VAR"))
+        (t/eq 0 llm-calls)
+
+        # 2. Shell ring buffer is injected into dynamic system prompt
+        (def sys (context/system-prompt ctx))
+        (t/ok (string/find "echo hi-eshell" sys))
+        (t/ok (string/find "hi-eshell" sys))
+
+        # 3. Natural language routes to LLM
+        (def chat-res (core/dispatch ctx :repl/submit {:text "刚才输出了啥？"}))
+        (t/eq 1 llm-calls)
+        (t/eq "saw hi-eshell" (chat-res :content))
+
+        # 4. /disable removes shell-first cleanly
+        (mods/disable-mod! "shell-first")
+        (t/eq nil (core/reg/get ctx :commands "shell"))
+        (t/eq nil (string/find "sh work" (prompt-line/render ctx)))
+
+        (os/cd old-cwd)
+        (protect (os/execute ["/bin/rm" "-rf" tmp] :p)))
+      ([e _]
+       (os/cd old-cwd)
+       (protect (os/execute ["/bin/rm" "-rf" tmp] :p))
+       (error e)))))
 
 (t/run "e2e-repl")

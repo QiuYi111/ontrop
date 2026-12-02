@@ -46,19 +46,19 @@ Anywhere you drop the binary, both you (`, (source "mods/core/agent-loop.janet")
     (next (merge payload {:messages msgs}))))
 ```
 
-Every change lands as a readable file in `~/.ontrop/mods/`, can run an isolated trial test before activation, and rolls back cleanly (`/rollback <name>`, or `ontrop --safe` to boot stock).
+Every change lands as a readable file in `~/.ontrop/mods/`, can run a scoped trial test (`:trial/mod`) before activation, rolls back one version (`/rollback <name>`), disables in one shot (`/disable <name>`), or boots stock (`ontrop --safe`).
 
 **Rented code is disposable.** Anything `,expr` or the `eval` tool registers — an interceptor, a command, a tool — belongs to a scope called `:eval/rent`. `/eval-clear` drops all of it without restarting, so a bad experiment never costs you your session. Mods, sessions and the harness itself are untouched. Rentals never touch disk, so a restart already clears them; `/eval-clear` gets you that same reset without paying for it.
 
 *Yes, it ships with layered `AGENTS.md`, `SKILL.md` routing, session trees, and the usual CLI ergonomics — the point is that **even the context compiler and skill router are live mods you can rewrite mid-session**.*
 
-### 2. Branch the world, not just the transcript
+### 2. Branch live state, not just prompt checkpoints
 
-Every other agent's `/fork` only splits message history. `ontrop`'s loop runs as a suspendable Janet Fiber yielding structured effects. You can freeze a running turn mid-execution — call stack, lexical closures, and pending tool call — into a `~126 KB` snapshot, then resume two diverging futures from that exact instruction.
+Prompt-boundary checkpoints (like Claude Code's `/rewind`) are great for undoing a turn's chat and built-in editor changes, but they are blind to `bash` side effects (`rm`, `mv`, scripts, generated artifacts) and cannot freeze an in-flight turn mid-execution.
 
-Pair `/snap` and `/restore` with temporary-index `git write-tree` (`examples/world-time-travel.janet`), and **parallel branches mutate both VM memory and project files in complete isolation without touching your real git index**. Turn on `--auto-snap` to freeze failed turns automatically into reproducible replay fixtures.
+`ontrop`'s loop runs as a suspendable Janet Fiber yielding structured effects. `/snap [tag]` freezes **Mind + World** right before the next tool call: the suspended Fiber (call stack, closures, pending effect — `~126 KB` headless / `~240 KB` REPL) plus the full working tree via temporary-index `git write-tree` — capturing `bash` mutations and uncommitted files **without touching your real `.git/index` or `HEAD`**.
 
-You are not branching a chat log. You are branching live state.
+`/restore <name> [redirect...]` rewinds the workspace, resumes the exact suspended Fiber without re-running earlier steps, and lets you inject a counterfactual redirect or alternate tool result to branch two futures in `/tree`. Turn on `--auto-snap` to freeze failed turns automatically into reproducible replay fixtures (`examples/world-time-travel.janet`).
 
 ### 3. A Lisp operating table, not a glass-box TUI
 
@@ -67,7 +67,19 @@ Full-screen TUIs put the agent behind glass and break native terminal scrollback
 - **Plain text** — talk to the model, or steer it mid-turn while tools are running.
 - **`,expr`** — evaluate Janet directly inside the live harness (inspect state, wrap a function with `advice!`, test a hook, keep going).
 - **`!cmd`** — run shell commands and keep their output in shared context.
-- **`/command`** — mod-registered slash commands (`/snap`, `/restore`, `/evolve`, `/rollback`, `/eval-clear`, `/mods`, `/tree`).
+- **`/command`** — mod-registered slash commands (`/snap`, `/restore`, `/evolve`, `/rollback`, `/disable`, `/eval-clear`, `/mods`, `/tree`).
+
+---
+
+## Where `ontrop` Sits
+
+`ontrop` is not trying to out-feature mainstream coding CLIs or GUI terminals. It occupies the narrow niche of a **sub-1 MiB live Lisp runtime** whose internals can be patched mid-session and whose execution state is reversible:
+
+| Axis | Mainstream comparables | `ontrop` |
+| :--- | :--- | :--- |
+| **Reversibility** | **Claude Code `/rewind`**: automatic prompt-boundary undo for chat + built-in file edits (zero friction for daily coding, blind to `bash` side effects & mid-turn stack) | **Execution-level Mind + World**: mid-turn Fiber continuation + temporary-index `git write-tree` (tracks `bash` mutations; supports counterfactual branching & programmatic replay) |
+| **Live extension** | **Pi**: fixed core + fast `jiti` TS hooks (`/reload` rebuilds extensions). **DSH**: Cordis IoC plugin server (broad UI/service plugins; core/dependency changes cascade or restart) | **Live Lisp microkernel**: late-bound `defun` / `advice!`, `scope / dispose!` surgical unload, `yield` effect interception, and embedded `src/` inside one binary |
+| **Footprint** | Node / Electron / Go / Rust runtimes (`50–200+ MB`) | **< 1 MiB binary, ~4.5 ms cold start, ~6 MB idle RSS** — light enough to run as a mod-loaded `shell-first` Eshell inside any terminal (`tmux` / Ghostty) |
 
 ---
 
@@ -109,6 +121,9 @@ ontrop --provider mock --no-setup --safe
 
 # read-only mode (introspection stays; self-modification disabled)
 ontrop --no-evolve
+
+# turn ontrop into an AI-native Eshell (live mod)
+ontrop evolve examples/shell-first.janet
 ```
 
 ```bash
