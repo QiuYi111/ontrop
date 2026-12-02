@@ -47,7 +47,7 @@
     (def ws (string tmp "/repo"))
     (u/ensure-dir ws)
     (u/write-file (string ws "/app.txt") "base\n")
-    (os/execute ["/bin/sh" "-c" (string "cd " (u/sh-quote ws) " && git init -q && git add -A && git commit -qm init")] :p)
+    (os/execute ["/bin/sh" "-c" (string "cd " (u/sh-quote ws) " && git init -q && git add -A && git -c user.name=test -c user.email=test@example.com commit -qm init")] :p)
     (def head-before (sh-out (string "cd " (u/sh-quote ws) " && git rev-parse HEAD")))
     # Uncommitted edit in workspace
     (u/write-file (string ws "/app.txt") "dirty-at-snap\n")
@@ -55,47 +55,53 @@
     (setdyn :ontrop/snapshot-dir (string tmp "/snaps"))
     (setdyn :ontrop/session-dir (string tmp "/sess"))
     (def old-cwd (os/cwd))
-    (def ctx (app/make-runtime {:profile :headless :overrides @{:provider :mock :cwd ws} :safe true}))
+    (try
+      (do
+        (def ctx (app/make-runtime {:profile :headless :overrides @{:provider :mock :cwd ws} :safe true}))
 
-    (core/scope :mod/git-world
-      (core/advice! 'snapshot/take
-                    (fn [orig c fiber pending &opt opts]
-                      (def res (orig c fiber pending opts))
-                      (def idx (string tmp "/tmp-idx-" (math/floor (* 100000 (math/random)))))
-                      (def tree (sh-out (string "cd " (u/sh-quote ws) " && GIT_INDEX_FILE=" (u/sh-quote idx)
-                                                " git add -A && GIT_INDEX_FILE=" (u/sh-quote idx) " git write-tree")))
-                      (protect (os/rm idx))
-                      (merge res {:world-tree tree}))))
+        (core/scope :mod/git-world
+          (core/advice! 'snapshot/take
+                        (fn [orig c fiber pending &opt opts]
+                          (def res (orig c fiber pending opts))
+                          (def idx (string tmp "/tmp-idx-" (math/floor (* 100000 (math/random)))))
+                          (def tree (sh-out (string "cd " (u/sh-quote ws) " && GIT_INDEX_FILE=" (u/sh-quote idx)
+                                                    " git add -A && GIT_INDEX_FILE=" (u/sh-quote idx) " git write-tree")))
+                          (protect (os/rm idx))
+                          (merge res {:world-tree tree}))))
 
-    (put (ctx :config) :mock-script
-         @[{:content "w" :tool-calls @[{:id "c1" :name "write" :arguments @{:path "app.txt" :content "branch-a\n"}}]}
-           {:content "done-a"}])
+        (put (ctx :config) :mock-script
+             @[{:content "w" :tool-calls @[{:id "c1" :name "write" :arguments @{:path "app.txt" :content "branch-a\n"}}]}
+               {:content "done-a"}])
 
-    (var tree-sha nil)
-    (var shot-path nil)
-    (core/dispatch ctx :agent/turn
-                   {:input "edit"
-                    :opts {:on-effect (fn [c tag payload fib]
-                                        (when (= tag :tool/exec)
-                                          (def r (snap/take c fib [tag payload] {:tag "w1"}))
-                                          (set shot-path (r :path))
-                                          (set tree-sha (r :world-tree))))}})
+        (var tree-sha nil)
+        (var shot-path nil)
+        (core/dispatch ctx :agent/turn
+                       {:input "edit"
+                        :opts {:on-effect (fn [c tag payload fib]
+                                            (when (= tag :tool/exec)
+                                              (def r (snap/take c fib [tag payload] {:tag "w1"}))
+                                              (set shot-path (r :path))
+                                              (set tree-sha (r :world-tree))))}})
 
-    # Live branch A wrote "branch-a"
-    (t/eq "branch-a" (string/trim (u/read-file (string ws "/app.txt"))))
-    # Real git HEAD and staging index were NOT mutated
-    (t/eq head-before (sh-out (string "cd " (u/sh-quote ws) " && git rev-parse HEAD")))
-    (t/eq "" (sh-out (string "cd " (u/sh-quote ws) " && git diff --cached --name-only")))
+        # Live branch A wrote "branch-a"
+        (t/eq "branch-a" (string/trim (u/read-file (string ws "/app.txt"))))
+        # Real git HEAD and staging index were NOT mutated
+        (t/eq head-before (sh-out (string "cd " (u/sh-quote ws) " && git rev-parse HEAD")))
+        (t/eq "" (sh-out (string "cd " (u/sh-quote ws) " && git diff --cached --name-only")))
 
-    # Materialize Branch B from world-tree -> still has "dirty-at-snap"
-    (def ws-b (string tmp "/branch-b"))
-    (u/ensure-dir ws-b)
-    (os/execute ["/bin/sh" "-c" (string "cd " (u/sh-quote ws) " && git archive " tree-sha " | tar -x -C " (u/sh-quote ws-b))] :p)
-    (t/eq "dirty-at-snap" (string/trim (u/read-file (string ws-b "/app.txt"))))
-
-    (os/cd old-cwd)
-    (core/dispose! :mod/git-world)
-    (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
+        # Materialize Branch B from world-tree -> still has "dirty-at-snap"
+        (def ws-b (string tmp "/branch-b"))
+        (u/ensure-dir ws-b)
+        (os/execute ["/bin/sh" "-c" (string "cd " (u/sh-quote ws) " && git archive " tree-sha " | tar -x -C " (u/sh-quote ws-b))] :p)
+        (t/eq "dirty-at-snap" (string/trim (u/read-file (string ws-b "/app.txt"))))
+        (os/cd old-cwd)
+        (core/dispose! :mod/git-world)
+        (protect (os/execute ["/bin/rm" "-rf" tmp] :p)))
+      ([e _]
+       (os/cd old-cwd)
+       (core/dispose! :mod/git-world)
+       (protect (os/execute ["/bin/rm" "-rf" tmp] :p))
+       (error e)))))
 
 (t/test ":auto-snap-on-error creates compact headless snapshot (< 250 KB)"
   (fn []
@@ -132,7 +138,7 @@
 
     (u/write-file (string ws "/app.txt") "v0\n")
     (u/write-file (string ws "/README.md") "v1\n")
-    (os/execute ["/bin/sh" "-c" (string "cd " (u/sh-quote ws) " && git init -q && git add -A && git commit -qm init")] :p)
+    (os/execute ["/bin/sh" "-c" (string "cd " (u/sh-quote ws) " && git init -q && git add -A && git -c user.name=test -c user.email=test@example.com commit -qm init")] :p)
     # Uncommitted untracked draft present at snapshot time
     (u/write-file (string ws "/notes.txt") "keep-me\n")
     (def head-before (sh-out (string "cd " (u/sh-quote ws) " && git rev-parse HEAD")))
