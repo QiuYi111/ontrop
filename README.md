@@ -4,7 +4,6 @@
 
 > *Ordinary agents use tools to finish tasks. `ontrop` treats itself as rollbackable data.*
 
-```text
 Every sufficiently complicated TypeScript coding agent contains an ad-hoc,
 informally-specified, 200 MB reimplementation of half of Lisp.
 
