@@ -122,8 +122,8 @@ ontrop --provider mock --no-setup --safe
 # read-only mode (introspection stays; self-modification disabled)
 ontrop --no-evolve
 
-# turn ontrop into an AI-native Eshell (live mod)
-ontrop evolve examples/shell-first.janet
+# turn ontrop into an AI-native Eshell
+ontrop --shell   # or: ontrop evolve examples/shell-first.janet
 ```
 
 ```bash

@@ -37,7 +37,7 @@
 (import ./mods/frontends/cli :as fe-cli)
 (import ./mods/frontends/jsonrpc :as fe-json)
 
-(def VERSION "0.6.4")
+(def VERSION "0.6.5")
 
 (defn- register-kernel-modules! []
   (when (empty? sources/registered-modules)
@@ -162,6 +162,7 @@
      "      --cwd <dir>"
      "      --max-steps <n>"
      "      --auto-snap        auto-snapshot on turn/tool errors"
+     "      --shell            start REPL in shell-first (AI Eshell) mode"
      "      --safe             skip ~/.ontrop/init.janet and mods/*.janet (emacs -Q)"
      "      --no-evolve        read-only: disable evolve/rollback tools"
      "      --no-color"
@@ -200,6 +201,7 @@
       (= a "--ipv4") (put (o :overrides) :ipv4 true)
       (= a "--no-proxy") (put (o :overrides) :no-proxy true)
       (= a "--auto-snap") (put (o :overrides) :auto-snap-on-error true)
+      (= a "--shell") (put o :shell true)
       (= a "--resume")
       (do
         (def nxt (get argv (inc i)))
@@ -336,6 +338,12 @@
   (put ctx :session sess)
 
   (mods/boot-load! ctx {:safe (o :safe)})
+  (when (and (= profile :repl) (o :shell))
+    (core/dispose! :mod/shell-first)
+    (core/scope :mod/shell-first
+      (env/eval-source (sources/read "mods/optional/shell-first.janet")
+                       {:current-file "mods/optional/shell-first.janet"
+                        :extra {'ctx ctx}})))
   ctx)
 
 (defn main [& args]

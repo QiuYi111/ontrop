@@ -238,6 +238,12 @@
         (t/eq nil (core/reg/get ctx :commands "shell"))
         (t/eq nil (string/find "sh work" (prompt-line/render ctx)))
 
+        # 5. --shell (:shell true) loads embedded mods/optional/shell-first.janet directly
+        (os/cd old-cwd)
+        (def sctx (app/make-runtime {:profile :repl :shell true :overrides @{:provider :mock} :safe true}))
+        (t/eq true (u/get-in sctx [:state :shell-first/on]))
+        (t/ok (core/reg/get sctx :commands "shell"))
+
         (os/cd old-cwd)
         (protect (os/execute ["/bin/rm" "-rf" tmp] :p)))
       ([e _]
