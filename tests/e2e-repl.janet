@@ -493,9 +493,13 @@
        "    if hung: p.kill()\n"
        "    drain(0.2); os.close(master)\n"
        "    return el, hung\n"
+       "el0, h0 = run(False, [b'! echo hi\\r'], 0.6)             # plain command\n"
+       "el4, h4 = run(True, [b'echo %d\\r' % i for i in range(6)], 0.35)\n"
        "el1, h1 = run(False, [b'! sleep 120\\r'], 0.6)          # /quit during '!'\n"
        "el2, h2 = run(False, [b'! sleep 120\\r', b'\\x03'], 0.6)  # Ctrl+C during '!'\n"
        "el3, h3 = run(True, [b'sleep 120\\r', b'\\x03'], 0.6)    # Ctrl+C in --shell\n"
+       "print('PLAIN_BANG %.2f %s' % (el0, h0))\n"
+       "print('SIX_CMDS %.2f %s' % (el4, h4))\n"
        "print('QUIT_SHELL %.2f %s' % (el1, h1))\n"
        "print('CTRLC_BANG %.2f %s' % (el2, h2))\n"
        "print('CTRLC_ESHELL %.2f %s' % (el3, h3))\n"
@@ -529,13 +533,18 @@
       (def m (string/find (string tag " ") out))
       (if m (first (u/lines (string/slice out (+ m (length tag) 1)))) ""))
     # Each case must exit quickly and not hang.
-    (each [tag label] [["QUIT_SHELL" "/quit during '!'"]
+    (each [tag label] [["PLAIN_BANG" "plain '! echo hi' then /quit"]
+                       ["SIX_CMDS" "six --shell commands then /quit"]
+                       ["QUIT_SHELL" "/quit during '!'"]
                        ["CTRLC_BANG" "Ctrl+C during '!'"]
                        ["CTRLC_ESHELL" "Ctrl+C during --shell command"]]
       (t/ok (string/find tag out) (string label ": case did not run"))
       (t/ok (nil? (string/find "True" (field tag))) (string label ": hung instead of exiting")))
+    (def d0 (field "PLAIN_BANG")) (def d4 (field "SIX_CMDS"))
     (def d1 (field "QUIT_SHELL")) (def d2 (field "CTRLC_BANG")) (def d3 (field "CTRLC_ESHELL"))
     (defn num [s] (or (scan-number (first (string/split " " (string/trim s)))) 99))
+    (t/ok (< (num d0) 5) (string "plain '!' took " d0))
+    (t/ok (< (num d4) 5) (string "six commands took " d4))
     (t/ok (< (num d1) 5) (string "/quit during '!' took " d1))
     (t/ok (< (num d2) 5) (string "Ctrl+C during '!' took " d2))
     (t/ok (< (num d3) 5) (string "Ctrl+C in --shell took " d3))

@@ -213,28 +213,40 @@
     (def pending @[])
     (def slice 0.05)
     (var running true)
+    (var eof false)
+    
     (while running
       # 1. Drain whatever the child has produced so far.
       (var more true)
+      (var got-data false)
       (while more
         (def read (protect (ev/read (proc :out) 4096 nil 0.001)))
         (cond
           (not (read 0)) (set more false)                 # timed out: no data
-          (nil? (read 1)) (set more false)                # EOF: child is done
-          (when (< (length out) max-shell-output)
-            (buffer/push-string out (read 1)))))
-      # 2. Serve at most one key, waiting one slice for it.
-      (def timer (ev/chan 1))
-      (ev/go (fn [] (ev/sleep slice) (protect (ev/give timer :tick))))
-      (def sel (ev/select ch timer))
-      (when (and (tuple? sel) (= :take (sel 0)) (= ch (sel 1)))
-        (def key (sel 2))
+          (nil? (read 1)) (do (set more false) (set eof true))  # EOF: child is done
+          (do (set got-data true)
+              (when (< (length out) max-shell-output)
+                (buffer/push-string out (read 1))))))
+      # 2. Serve pending keys. `ev/count` is a non-blocking peek, so this
+      #    needs no timer fiber: a per-slice `ev/go` timer leaks a fiber per
+      #    key poll and those fibers keep `janet_loop` alive forever, which is
+      #    exactly the "quit hangs" bug this function exists to fix.
+      # `ev/count` is a cheap non-blocking peek; `ev/take` on an empty channel
+      # blocks forever, so it is only called while count says a value exists.
+      (var keys-left (ev/count ch))
+      (while (> keys-left 0)
+        (def key (ev/take ch))
+        (-- keys-left)
         (cond
           (= key :ctrl-c) (do (kill-child-tree proc) (set cancelled true) (set running false))
           (or (= key :eof) (nil? key)) (do (kill-child-tree proc) (set cancelled true) (set running false))
           (do (array/push pending key)
               (when (quit-command? pending)
-                (kill-child-tree proc) (set quit? true) (set running false))))))
+                (kill-child-tree proc) (set quit? true) (set running false))))
+        (when (not running) (set keys-left 0)))
+      # The child closed its pipe: the command is done, stop polling.
+      (when eof (set running false))
+      (when (and running (not got-data)) (ev/sleep slice)))
     # Flush what is left, then reap.
     (var more true)
     (while more
@@ -245,7 +257,11 @@
         (when (< (length out) max-shell-output) (buffer/push-string out (read 1)))))
     (def code (protect (os/proc-wait proc)))
     (when procs (put procs proc nil))
-    (each k pending (protect (ev/give ch k)))
+    # Hand back buffered keys without blocking on a full channel.
+    (each k pending
+      (when (< (ev/count ch) (ev/capacity ch))
+        (protect (ev/give ch k))))
+    
     {:code (if (code 0) (code 1) 137)
      :out (string out)
      :cancelled cancelled
