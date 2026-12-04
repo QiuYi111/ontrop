@@ -20,6 +20,7 @@ done
 cp README.md LICENSE NOTICE "$PKG/"
 
 cat > "$PKG/bin/ontrop.js" <<'JS'
+#!/usr/bin/env node
 
 "use strict";
 const { spawnSync } = require("node:child_process");
