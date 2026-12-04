@@ -394,6 +394,21 @@
        "    drain(0.1)\n"
        "    inflight = b'sleep 120' in seen\n"
        "print('INFLIGHT', inflight)\n"
+       "# Snapshot this run's descendants *now*: after the quit, an orphan has\n"
+       "# been reparented to PID 1 and is no longer reachable from p.pid.\n"
+       "def tree(root):\n"
+       "    out, todo = set(), [root]\n"
+       "    while todo:\n"
+       "        cur = todo.pop()\n"
+       "        kids = subprocess.run(['/bin/sh', '-c', 'pgrep -P %d' % cur],\n"
+       "                              capture_output=True, text=True).stdout.split()\n"
+       "        for k in kids:\n"
+       "            k = int(k)\n"
+       "            if k not in out:\n"
+       "                out.add(k); todo.append(k)\n"
+       "    return out\n"
+       "kids = tree(p.pid)\n"
+       "print('DESCENDANTS', len(kids))\n"
        "t0 = time.time()\n"
        "os.write(master, b'/quit\\r')\n"
        "# Keep draining: a full pty buffer would block the child before it exits.\n"
@@ -401,6 +416,10 @@
        "    drain(0.05)\n"
        "print('ELAPSED %.2f' % (time.time() - t0))\n"
        "print('RC', p.poll())\n"
+       "time.sleep(0.5)\n"
+       "alive = [k for k in kids\n"
+       "         if subprocess.run(['/bin/sh', '-c', 'kill -0 %d 2>/dev/null' % k]).returncode == 0]\n"
+       "print('ORPHANS', len(alive))\n"
        "if p.poll() is None: p.kill()\n"
        "sys.exit(0)\n"))
     (def py-path (string tmp "/quit_test.py"))
@@ -419,6 +438,14 @@
     (t/ok m "measured elapsed time")
     (def elapsed (if m (or (scan-number (first (u/lines (string/slice out (+ m 8))))) 99) 99))
     (t/ok (< elapsed 6) (string "exit took " elapsed "s; the in-flight tool child must be killed"))
+    (def dm (string/find "DESCENDANTS " out))
+    (t/ok dm "the in-flight run had descendants to measure")
+    (def ndesc (if dm (or (scan-number (first (u/lines (string/slice out (+ dm 12))))) 0) 0))
+    (t/ok (> ndesc 0) (string "expected a live child tree, saw " ndesc " descendants"))
+    (def om (string/find "ORPHANS " out))
+    (t/ok om "measured surviving children")
+    (def orphans (if om (or (scan-number (first (u/lines (string/slice out (+ om 8))))) 99) 99))
+    (t/eq 0 orphans "the tool's grandchildren must not survive the quit")
     (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
 
 (t/run "e2e-repl")

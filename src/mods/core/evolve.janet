@@ -132,6 +132,10 @@
 
 (defn- resolve-source [args mname]
   (cond
+    (args :target)
+    (error (string "evolve no longer accepts :target; it never patched a built-in"
+                   " module. Use advice!/intercept for built-in behaviour, or"
+                   " :name + :source/:path/:old/:new for a user mod"))
     (args :source) (args :source)
     (args :path)
     (let [fp (u/expand-home (args :path))

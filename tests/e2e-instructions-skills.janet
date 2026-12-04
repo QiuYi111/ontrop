@@ -178,6 +178,17 @@
     (t/eq nil (find |(= "target" (string $))
                     (keys (u/get-in ev-tool [:parameters :properties]))))
 
+    # A stale :target must fail loudly, not fall back to creating a new mod.
+    (def target-res
+      (protect ((ev-tool :fn) {:target "mods/repl/prompt-line.janet"
+                               :old "a" :new "b"}
+                ctx)))
+    (t/eq false (target-res 0) "evolve with :target must raise")
+    (t/ok (string/find "no longer accepts :target" (string (target-res 1)))
+          (string (target-res 1)))
+    (t/eq 0 (length (filter |(string/has-prefix? "patch-" $)
+                             (os/dir mods-dir))))
+
     (def bad-out
       ((ev-tool :fn) {:name "greeter"
                       :source "(defn greet [who] (string \"hi \" who))"

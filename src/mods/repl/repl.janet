@@ -220,12 +220,23 @@
     its whole stdin at once, so the turn is still running when the last line is
     read. There the old drain-the-turn behaviour is the intended one."
     []
+    # Kill the child trees *before* the cancel flag is visible. The bash tool
+    # reacts to `:cancelled` by killing its own direct child, which reparents
+    # the grandchildren to PID 1 and makes `pkill -P` miss them.
+    (when-let [procs (u/get-in c [:state :active-procs])]
+      (eachp [proc _] procs
+        (def pid (proc :pid))
+        # `os/proc-kill` signals only the direct child (usually /bin/sh), so the
+        # real work (`sleep`, `curl`) survives as an orphan. Kill the whole tree.
+        (when pid
+          (protect (os/execute ["/bin/sh" "-c"
+                                (string "pkill -9 -P " pid " 2>/dev/null; "
+                                        "kill -9 " pid " 2>/dev/null")]
+                               :p)))
+        (protect (os/proc-kill proc true))))
     (put (c :state) :cancelled true)
     (when (core/handled? c :llm/abort)
       (protect (core/dispatch c :llm/abort @{})))
-    (when-let [procs (u/get-in c [:state :active-procs])]
-      (eachp [proc _] procs
-        (protect (os/proc-kill proc true))))
     (put st :busy false)
     (put st :status nil)
     (put (c :state) :busy false)
