@@ -111,7 +111,7 @@ For **harness-level RSI research**, these primitives separate **mechanism** (emb
 
 ---
 
-## Measured (0.7.0, macOS arm64)
+## Measured (0.7.1, macOS arm64)
 
 | Metric | Value |
 | :--- | :--- |
