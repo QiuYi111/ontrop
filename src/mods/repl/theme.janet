@@ -1,4 +1,3 @@
-# mods/repl/theme.janet -- terminal typography, palette, and streaming markdown parser.
 
 (import ../../kernel/core :as core)
 

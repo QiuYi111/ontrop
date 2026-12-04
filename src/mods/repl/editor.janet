@@ -1,4 +1,3 @@
-# mods/repl/editor.janet -- stateless line/multiline editor with :repl/keys & paste.
 
 (import ../../kernel/util :as u)
 (import ../../kernel/core :as core)

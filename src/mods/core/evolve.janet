@@ -1,4 +1,3 @@
-# mods/core/evolve.janet -- live self-evolution over mods/*.janet + optional :test / :verify.
 
 (import ../../kernel/util :as u)
 (import ../../kernel/json :as json)

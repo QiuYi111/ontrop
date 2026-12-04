@@ -38,7 +38,6 @@ def patch_vm(src: str) -> str:
     src = src.replace(kw, kw + "        " + UNWRAP + "\n", 2)
     return src
 
-
 def patch_fiber_new(src: str) -> str:
     """Unwrap a cell in `fiber/new`, keeping the type check.
 

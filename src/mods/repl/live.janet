@@ -1,8 +1,3 @@
-# mods/repl/live.janet -- Live Listener `,expr` with persistent native Janet env.
-#
-# Stores `:repl/live-env` in `(ctx :state)` and sets its prototype to `(env-for ctx)`
-# on each evaluation so `(defn cow [] ...)` persists across `,expr` calls natively
-# while still seeing newly mounted tools, defuns, and mods.
 
 (import ../../kernel/core :as core)
 (import ../../kernel/effects :as effects)

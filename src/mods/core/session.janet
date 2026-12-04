@@ -1,4 +1,3 @@
-# plugins/core/session.janet -- append-only S-expression event log & session tree.
 
 (import ../../kernel/util :as u)
 (import ../../kernel/paths :as paths)

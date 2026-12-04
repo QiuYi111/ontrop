@@ -1,4 +1,4 @@
-# Janet project metadata for ontrop.
+
 (declare-project
   :name "ontrop"
   :description "Emacs for AI Agents: sub-1 MB live Janet Lisp image with scope/dispose! and Fiber time-travel."

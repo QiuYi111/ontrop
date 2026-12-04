@@ -1,11 +1,5 @@
 #!/bin/sh
-# tools/build-npm.sh -- assemble an npm tarball with both macOS binaries.
-#
-#   ./tools/build-npm.sh            # dist-npm/ontrop-<version>.tgz
-#   npm publish dist-npm/ontrop-<version>.tgz
-#
-# Publishing needs npm auth; this script only builds and smoke-tests the
-# package locally.
+
 set -eu
 VERSION="${VERSION:-0.6.9}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -26,7 +20,7 @@ done
 cp README.md LICENSE NOTICE "$PKG/"
 
 cat > "$PKG/bin/ontrop.js" <<'JS'
-#!/usr/bin/env node
+
 "use strict";
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");

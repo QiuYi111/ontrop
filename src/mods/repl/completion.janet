@@ -1,4 +1,3 @@
-# mods/repl/completion.janet -- extensible completion (:repl/completers).
 
 (import ../../kernel/core :as core)
 

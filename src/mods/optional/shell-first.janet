@@ -1,8 +1,3 @@
-# examples/shell-first.janet -- AI-native Eshell mod for ontrop.
-#
-# Usage:
-#   ontrop evolve examples/shell-first.janet
-#   or in REPL: /evolve examples/shell-first.janet
 
 (def- shell-builtins
   @["pwd" "echo" "true" "false" "type" "umask" "ulimit" "clear" "cd" "export" "unset"])

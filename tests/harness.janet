@@ -1,8 +1,3 @@
-# harness.janet -- the world's smallest test harness (no deps).
-#
-#   (import ./harness :as t)
-#   (t/test "json roundtrip" (fn [] (t/eq 1 1)))
-#   (t/run)  ; prints results, exits 1 on failure
 
 (def results @[])
 

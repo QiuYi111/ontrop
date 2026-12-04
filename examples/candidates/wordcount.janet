@@ -1,5 +1,3 @@
-# Candidate mod: adds a wordcount tool.
-# Load live with: ontrop evolve examples/candidates/wordcount.janet
 
 (add-tool!
  ctx

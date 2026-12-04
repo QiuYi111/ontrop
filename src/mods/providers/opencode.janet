@@ -1,7 +1,3 @@
-# mods/providers/opencode.janet -- OpenCode & DeepSeek gateway adapter.
-#
-# Registers 1M/262k model capability specs into :models/specs and intercepts
-# :llm/request to inject `x-opencode-session` and DeepSeek thinking fields.
 
 (import ../../kernel/core :as core)
 (import ../../kernel/util :as u)

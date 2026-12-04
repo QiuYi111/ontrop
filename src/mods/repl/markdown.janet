@@ -1,4 +1,3 @@
-# mods/repl/markdown.janet -- stateless streaming markdown & tool-card renderer.
 
 (import ../../kernel/util :as u)
 (import ../../kernel/core :as core)

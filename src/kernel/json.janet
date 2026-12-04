@@ -1,4 +1,3 @@
-# kernel/json.janet -- dependency-free JSON encoder/decoder.
 
 (import ./util :as u)
 

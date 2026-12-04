@@ -1,4 +1,3 @@
-# kernel/util.janet -- small shared helpers: files, ids, hashing, text, RNG.
 
 (defn home [] (or (os/getenv "HOME") "/tmp"))
 

@@ -1,4 +1,3 @@
-# mods/core/instructions.janet -- layered AGENTS.md / CLAUDE.md discovery & @include expansion.
 
 (import ../../kernel/util :as u)
 (import ../../kernel/paths :as paths)

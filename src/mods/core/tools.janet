@@ -1,4 +1,3 @@
-# mods/core/tools.janet -- native tools (read, write, edit, bash, grep, glob, eval, source).
 
 (import ../../kernel/util :as u)
 (import ../../kernel/json :as json)
@@ -348,11 +347,11 @@
       "session/fork" session/fork
       "session/rewind" session/rewind
       "tool" (fn [name &opt args] (call-tool (string name) (or args @{})))})
-  # Bind every mounted tool dynamically
+
   (each name (core/reg/keys ctx :tools)
     (when (and (not= "eval" name) (not= "source" name))
       (put caps name (fn [&opt args] (call-tool name (or args @{}))))))
-  # Friendly positional wrappers for the core tools (also accept a table)
+
   (put caps "read" (fn [x &opt offset limit]
                      (if (or (table? x) (struct? x))
                        (call-tool "read" x)

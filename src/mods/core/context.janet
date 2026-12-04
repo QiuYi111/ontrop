@@ -1,4 +1,3 @@
-# mods/core/context.janet -- minimal pointer system prompt, unified token budget, and safe compaction.
 
 (import ../../kernel/util :as u)
 (import ../../kernel/core :as core)

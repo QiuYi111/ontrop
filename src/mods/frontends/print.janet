@@ -1,4 +1,3 @@
-# mods/frontends/print.janet -- `-p` one-shot streaming frontend via :ui/* effects.
 
 (import ../../kernel/util :as u)
 (import ../../kernel/core :as core)

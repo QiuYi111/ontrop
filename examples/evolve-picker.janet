@@ -1,4 +1,3 @@
-# evolve-picker.janet -- live advice! on picker/render-lines.
 
 (import ../src/main :as app)
 (import ../src/kernel/core :as core)

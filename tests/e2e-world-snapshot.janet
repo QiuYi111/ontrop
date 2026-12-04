@@ -1,4 +1,3 @@
-# tests/e2e-world-snapshot.janet -- Static architecture invariants, Mind+World git write-tree branching, & <250KB snapshots.
 
 (import ./harness :as t)
 (import ../src/main :as app)
@@ -49,7 +48,7 @@
     (u/write-file (string ws "/app.txt") "base\n")
     (os/execute ["/bin/sh" "-c" (string "cd " (u/sh-quote ws) " && git init -q && git add -A && git -c user.name=test -c user.email=test@example.com commit -qm init")] :p)
     (def head-before (sh-out (string "cd " (u/sh-quote ws) " && git rev-parse HEAD")))
-    # Uncommitted edit in workspace
+
     (u/write-file (string ws "/app.txt") "dirty-at-snap\n")
 
     (setdyn :ontrop/snapshot-dir (string tmp "/snaps"))
@@ -83,13 +82,11 @@
                                               (set shot-path (r :path))
                                               (set tree-sha (r :world-tree))))}})
 
-        # Live branch A wrote "branch-a"
         (t/eq "branch-a" (string/trim (u/read-file (string ws "/app.txt"))))
-        # Real git HEAD and staging index were NOT mutated
+
         (t/eq head-before (sh-out (string "cd " (u/sh-quote ws) " && git rev-parse HEAD")))
         (t/eq "" (sh-out (string "cd " (u/sh-quote ws) " && git diff --cached --name-only")))
 
-        # Materialize Branch B from world-tree -> still has "dirty-at-snap"
         (def ws-b (string tmp "/branch-b"))
         (u/ensure-dir ws-b)
         (os/execute ["/bin/sh" "-c" (string "cd " (u/sh-quote ws) " && git archive " tree-sha " | tar -x -C " (u/sh-quote ws-b))] :p)
@@ -139,7 +136,7 @@
     (u/write-file (string ws "/app.txt") "v0\n")
     (u/write-file (string ws "/README.md") "v1\n")
     (os/execute ["/bin/sh" "-c" (string "cd " (u/sh-quote ws) " && git init -q && git add -A && git -c user.name=test -c user.email=test@example.com commit -qm init")] :p)
-    # Uncommitted untracked draft present at snapshot time
+
     (u/write-file (string ws "/notes.txt") "keep-me\n")
     (def head-before (sh-out (string "cd " (u/sh-quote ws) " && git rev-parse HEAD")))
 
@@ -183,7 +180,6 @@
         (if (nil? c) (break) (buffer/push-string out c)))
       {:code (os/proc-wait p) :out (string out)})
 
-    # Process 1: /snap before-edit -> Branch A mutates app.txt, README.md, extra.txt
     (def p1 (run-repl mock-a "/snap before-edit\nrefactor app\n/snapshots\n/quit\n"))
     (t/eq 0 (p1 :code))
     (t/ok (= :file (os/stat (string snap-dir "/before-edit.jimage") :mode)))
@@ -196,7 +192,6 @@
     (t/eq head-before (sh-out (string "cd " (u/sh-quote ws) " && git rev-parse HEAD")))
     (t/eq "" (sh-out (string "cd " (u/sh-quote ws) " && git diff --cached --name-only")))
 
-    # Process 2: /restore before-edit <redirect> -> rewinds World + pivots Mind to Branch B
     (def p2 (run-repl mock-b "/restore before-edit keep README v1 and write safe-B\n/tree\n/quit\n"))
     (t/eq 0 (p2 :code))
     (t/eq "safe-B" (string/trim (u/read-file (string ws "/app.txt"))))

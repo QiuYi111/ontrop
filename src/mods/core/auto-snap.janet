@@ -1,4 +1,3 @@
-# mods/core/auto-snap.janet -- automatic Fiber snapshot on tool failure.
 
 (import ../../kernel/core :as core)
 (import ../../kernel/snapshot :as snap)

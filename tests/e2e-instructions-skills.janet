@@ -1,4 +1,3 @@
-# tests/e2e-instructions-skills.janet -- AGENTS.md, Skills, plain-Janet hybrid mod.janet, minimal prompt, & evolve patch.
 
 (import ./harness :as t)
 (import ../src/main :as app)
@@ -56,7 +55,7 @@
          (t/ok (string/find "@missing/does-not-exist.md" sys))
          (t/ok (< (string/find "ROOT_RULE_MARKER" sys)
                   (string/find "SUBDIR_RULE_MARKER" sys)))
-         # Minimal pointer prompt: NO bloated Janet/Workflow lectures
+
          (t/not-ok (string/find "Janet notes" sys))
          (t/not-ok (string/find "Workflow" sys))
 
@@ -174,7 +173,6 @@
     (def ctx (app/make-runtime {:profile :repl :overrides @{:provider :mock} :safe true}))
     (def ev-tool (core/reg/get ctx :tools "evolve"))
 
-    # Bad :test rejects without writing disk
     (def bad-out
       ((ev-tool :fn) {:target "mods/repl/prompt-line.janet"
                       :old "(string (string/join parts \" \") \" \")"
@@ -184,7 +182,6 @@
     (t/ok (string/find "\"ok\":false" bad-out))
     (t/eq nil (os/stat (string mods-dir "/patch-prompt-line.janet") :mode))
 
-    # Good :test admits, writes mods/patch-prompt-line.janet, and hot-swaps live defun
     (def good-out
       ((ev-tool :fn) {:target "mods/repl/prompt-line.janet"
                       :old "(string (string/join parts \" \") \" \")"
@@ -250,7 +247,7 @@
                                                   :skill-dirs @[sroot]
                                                   :instruction-files @[(string tmp "/global.md")]}
                                      :safe true}))
-         # 1. Static/dynamic layout & ordering (built-in skill bodies inlined in static prefix; external bodies stay lazy)
+
          (def comp1 (context/compile-sections ctx))
          (def sys1 (comp1 :text))
          (t/ok (string/find ":live/eval" (comp1 :static-text)))
@@ -264,19 +261,16 @@
          (t/not-ok (string/find "T" date-line))
          (t/ok (string/find "more installed (15 total)" sys1))
 
-         # 2. Keyword recommendation shifts dynamic suffix while keeping static prefix byte-identical
          (session/append! (ctx :session) :user {:content "please deploy kubernetes pods"})
          (def comp2 (context/compile-sections ctx))
          (t/eq (comp1 :static-text) (comp2 :static-text))
          (t/ok (string/find "k8s-deploy" (comp2 :dynamic-text)))
          (t/not-ok (string/find "skill-13" (comp2 :dynamic-text)))
 
-         # 3. skill {action: "search", query: "kubernetes"}
          (def skill-tool ((core/reg/get ctx :tools "skill") :fn))
          (def sres (skill-tool {:action "search" :query "kubernetes"} ctx))
          (t/ok (string/find "k8s-deploy" sres))
 
-         # 4. advice! on skills/select overrides recommendation & cleans up on dispose!
          (core/scope :mod/pin-skill
            (core/advice! 'skills/select
                          (fn [_orig _c items &opt _opts]
@@ -286,7 +280,6 @@
          (core/dispose! :mod/pin-skill)
          (t/not-ok (string/find "skill-7" (context/system-prompt ctx)))
 
-         # 5. advice! on instructions/select filters global rules & cleans up on dispose!
          (t/ok (string/find "GLOBAL_EXTRA_RULE" (context/system-prompt ctx)))
          (core/scope :mod/no-global-inst
            (core/advice! 'instructions/select
@@ -297,7 +290,6 @@
          (core/dispose! :mod/no-global-inst)
          (t/ok (string/find "GLOBAL_EXTRA_RULE" (context/system-prompt ctx)))
 
-         # 6. source tool pagination, bundle, & paths + :prompt-source-bundles
          (def src-tool ((core/reg/get ctx :tools "source") :fn))
          (def slice-out (src-tool {:path "mods/core/tools.janet" :offset 1 :limit 5} ctx))
          (t/ok (string/find "lines 1-5 of" slice-out))

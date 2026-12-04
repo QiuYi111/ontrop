@@ -1,14 +1,5 @@
 #!/bin/sh
-# tools/build-macos.sh -- build macOS release artifacts for ontrop.
-#
-# Produces:
-#   build/ontrop-arm64, build/ontrop-x86_64, build/ontrop (universal)
-#   dist/ontrop-<version>-macos-{arm64,x86_64,universal}.tar.gz
-#   dist/SHA256SUMS
-#
-# Uses a lean Janet static library (no docstrings/sourcemaps, -Os) built from
-# the pinned Janet source, with an explicit macOS 11.0 deployment target so the
-# release runs on Big Sur and later.
+
 set -eu
 VERSION="${VERSION:-0.6.9}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

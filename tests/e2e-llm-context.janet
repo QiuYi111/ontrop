@@ -1,4 +1,3 @@
-# tests/e2e-llm-context.janet -- Phase 3 E2E tests over real curl + local HTTP server.
 
 (import ./harness :as t)
 (import ../src/kernel/util :as u)
@@ -108,7 +107,7 @@
     (core/intercept ctx :llm/complete
                     (fn [payload next c]
                       (set seen-effort (payload :effort))
-                      # Return empty summary on purpose to verify deterministic fallback!
+
                       {:content "   " :usage {:in 10 :out 0}}))
     (def sess (ctx :session))
     (session/append! sess :user {:content "first task"})
@@ -175,7 +174,7 @@
     (t/eq nil (sent "temperature"))
     (t/ok (array? (sent "system")))
     (t/eq "ephemeral" (json/get-in sent ["system" 0 "cache_control" "type"]))
-    # 2 parallel tool results merged into ONE user message
+
     (t/eq 3 (length (sent "messages")))
     (t/eq "user" ((get (sent "messages") 2) "role"))
     (t/eq 2 (length ((get (sent "messages") 2) "content")))
@@ -215,12 +214,11 @@
     (t/eq 2 (length (srv :requests)))
     (t/eq "think1" (resp :reasoning-content))
     (t/ok (((resp :tool-calls) 0) :parse-error))
-    # Dispatching a tool call with :parse-error returns an explicit tool error
+
     (def tres (core/dispatch ctx :tool/exec {:call ((resp :tool-calls) 0)}))
     (t/eq true (tres :is-error))
     (t/ok (string/find "invalid JSON arguments" (tres :content)))
 
-    # HTTP 502 HTML fails loudly
     (set mode :html502)
     (t/raises (fn [] (llm/complete ctx (ctx :config) {:messages @[{:role :user :content "hi"}]}))
               "LLM HTTP 502")
@@ -236,12 +234,10 @@
     (spit (string tmp "/ok.txt") "hello")
     (def ctx (app/make-runtime @{:overrides @{:provider :mock :cwd tmp :deny-tools @["read"]} :safe true}))
 
-    # bash 250 KB output
     (def bres (core/dispatch ctx :tool/exec {:call {:name "bash" :arguments @{:command "python3 -c 'print(\"x\" * 260000)'"}}}))
     (t/eq false (bres :is-error))
     (t/ok (string/find "exit: 0" (bres :content)))
 
-    # eval runs full Janet (let + short-fn) AND routes (read ...) through :tool/exec (blocked by :deny-tools)
     (def eres1 (core/dispatch ctx :tool/exec {:call {:name "eval" :arguments @{:code "(let [x 1] (map |(+ $ x) [1 2 3]))"}}}))
     (t/eq false (eres1 :is-error))
     (t/ok (string/find "@[2 3 4]" (eres1 :content)))
@@ -250,13 +246,11 @@
     (t/eq true (eres2 :is-error))
     (t/ok (string/find "denied by policy" (eres2 :content)))
 
-    # read rejects binary file (when not denied)
     (put (ctx :config) :deny-tools @[])
     (def rres (core/dispatch ctx :tool/exec {:call {:name "read" :arguments @{:path "bin.dat"}}}))
     (t/eq true (rres :is-error))
     (t/ok (string/find "binary file" (rres :content)))
 
-    # grep supports regex alternation by default AND literal metacharacters with :mode "literal"
     (spit (string tmp "/grep-sample.txt") "alpha\na|b literal\nbeta\n")
     (def g-rx (core/dispatch ctx :tool/exec {:call {:name "grep" :arguments @{:pattern "alpha|beta" :path "grep-sample.txt"}}}))
     (t/eq false (g-rx :is-error))

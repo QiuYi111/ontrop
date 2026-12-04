@@ -1,4 +1,3 @@
-# run.janet -- run every E2E test suite in its own Janet process and summarize.
 
 (import ../src/kernel/util :as u)
 

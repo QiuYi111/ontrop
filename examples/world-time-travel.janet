@@ -1,6 +1,3 @@
-# world-time-travel.janet -- Mind (Fiber) + World (git write-tree) branching via advice!.
-#
-#   .build/janet-1.43.1/build/janet examples/world-time-travel.janet
 
 (import ../src/main :as app)
 (import ../src/kernel/core :as core)
@@ -14,7 +11,7 @@
 (u/ensure-dir ws)
 (u/write-file (string ws "/app.txt") "v0\n")
 (os/execute ["/bin/sh" "-c" (string "cd " (u/sh-quote ws) " && git init -q && git add -A && git commit -qm init")] :p)
-# Dirty uncommitted edit in working tree (never touches real git index!)
+
 (u/write-file (string ws "/app.txt") "v1-dirty\n")
 
 (defn- sh-out [cmd]
@@ -63,7 +60,6 @@
 (print "  world git tree: " tree-sha)
 (print "  live workspace app.txt: " (string/trim (u/read-file (string ws "/app.txt"))))
 
-# Materialize an isolated Branch B workspace from the captured git tree
 (def ws-b (string tmp "/branch-b"))
 (u/ensure-dir ws-b)
 (os/execute ["/bin/sh" "-c" (string "cd " (u/sh-quote ws) " && git archive " tree-sha " | tar -x -C " (u/sh-quote ws-b))] :p)

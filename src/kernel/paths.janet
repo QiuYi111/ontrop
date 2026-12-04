@@ -1,4 +1,3 @@
-# kernel/paths.janet -- XDG-aware locations, with the ~/.ontrop fallback.
 
 (import ./util :as u)
 

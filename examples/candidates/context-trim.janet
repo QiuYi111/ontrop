@@ -1,5 +1,3 @@
-# A harness-level mod: intercepts :llm/complete and caps tool results in context.
-# Demonstrates changing agent policy without touching the core loop or adding tools.
 
 (intercept ctx :llm/complete
            (fn [payload next _ctx]

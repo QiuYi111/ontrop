@@ -1,4 +1,3 @@
-# mods/frontends/setup.janet -- first-run model configuration wizard.
 
 (import ../../kernel/util :as u)
 (import ../core/config :as config)

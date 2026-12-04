@@ -17,15 +17,12 @@ import sys
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 SPINNER_RE = re.compile(r"(thinking\s*·|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+(thinking|working))")
 
-
 def strip_ansi(s: str) -> str:
     return ANSI_RE.sub("", s)
-
 
 def is_spinner_frame(data: str) -> bool:
     plain = strip_ansi(data)
     return "\r" in data and bool(SPINNER_RE.search(plain))
-
 
 def trim_cast(in_path: str, out_cast: str, max_idle: float, max_think: float, speed: float):
     with open(in_path, "r", encoding="utf-8") as f:
@@ -34,8 +31,6 @@ def trim_cast(in_path: str, out_cast: str, max_idle: float, max_think: float, sp
     header = json.loads(lines[0])
     events = [json.loads(l) for l in lines[1:]]
 
-    # Pass 1: collapse long contiguous thinking-spinner bursts (> max_think sec)
-    # Keep the first 60% and last 40% of max_think so token counts genuinely climb.
     filtered = []
     i = 0
     n = len(events)
@@ -59,7 +54,6 @@ def trim_cast(in_path: str, out_cast: str, max_idle: float, max_think: float, sp
             filtered.append(ev)
             i += 1
 
-    # Pass 2: cap idle gaps and apply optional playback speed
     out_events = []
     out_t = 0.0
     prev_t = filtered[0][0] if filtered else 0.0
@@ -79,7 +73,6 @@ def trim_cast(in_path: str, out_cast: str, max_idle: float, max_think: float, sp
     raw_dur = (events[-1][0] - events[0][0]) if len(events) >= 2 else 0.0
     new_dur = out_events[-1][0] if out_events else 0.0
     return raw_dur, new_dur, header
-
 
 def main():
     ap = argparse.ArgumentParser()
@@ -109,7 +102,6 @@ def main():
     subprocess.run(cmd, check=True)
     size = os.path.getsize(args.output_gif)
     print(f"rendered {args.output_gif} ({size / 1024:.0f} KB)")
-
 
 if __name__ == "__main__":
     main()

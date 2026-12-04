@@ -1,4 +1,3 @@
-# tests/e2e-repl.janet -- persistent ,expr env, live defun hot-swap, scope disposal, /undo, /resume, decoder.
 
 (import ./harness :as t)
 (import ../src/kernel/util :as u)
@@ -27,7 +26,7 @@
     (def r2 (core/dispatch ctx :live/eval {:code "(cow)"}))
     (t/eq true (r2 :ok))
     (t/ok (string/find "^__^" (r2 :value)))
-    # Does NOT pollute LLM :tools
+
     (t/eq nil (core/reg/get ctx :tools "cow"))
     (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
 
@@ -174,9 +173,7 @@
       (if (or (not (chunk 0)) (nil? (chunk 1))) (break)
         (buffer/push-string buf (chunk 1))))
     (def rc (os/proc-wait proc))
-    # Strip ANSI before matching: themed output interleaves SGR codes between
-    # fragments (e.g. "=> " and the value are separate theme calls), so plain
-    # string/find on the raw stream is a false negative.
+
     (def out (driver/strip-ansi (string buf)))
     (t/eq 0 rc)
     (t/ok (string/find "Janet-native self-evolving agent" out))
@@ -211,7 +208,6 @@
         (t/ok (core/reg/get ctx :commands "shell"))
         (t/ok (string/find "sh work" (prompt-line/render ctx)))
 
-        # Wire lightweight :repl/state :handlers like run-repl
         (var llm-calls 0)
         (put (ctx :state) :repl/state
              @{:handlers
@@ -226,7 +222,6 @@
                            (++ llm-calls)
                            (core/dispatch ctx :agent/turn {:input (p :text)}))}})
 
-        # 1. Bare shell command + stateful cd + export run locally without LLM
         (core/dispatch ctx :repl/submit {:text "echo hi-eshell"})
         (core/dispatch ctx :repl/submit {:text "cd sub"})
         (t/eq (os/realpath sub) (os/realpath (os/cwd)))
@@ -234,24 +229,20 @@
         (t/eq "ok-42" (os/getenv "MY_ESHELL_VAR"))
         (t/eq 0 llm-calls)
 
-        # 2. Shell ring buffer is injected into dynamic system prompt
         (def sys (context/system-prompt ctx))
         (t/ok (string/find "echo hi-eshell" sys))
         (t/ok (string/find "hi-eshell" sys))
 
-        # 3. Natural language and `# ...` route to LLM (even if starting with a shell command)
         (def chat-res (core/dispatch ctx :repl/submit {:text "刚才输出了啥？"}))
         (t/eq 1 llm-calls)
         (t/eq "saw hi-eshell" (chat-res :content))
         (core/dispatch ctx :repl/submit {:text "# echo 为什么"})
         (t/eq 2 llm-calls)
 
-        # 4. /disable removes shell-first cleanly
         (mods/disable-mod! "shell-first")
         (t/eq nil (core/reg/get ctx :commands "shell"))
         (t/eq nil (string/find "sh work" (prompt-line/render ctx)))
 
-        # 5. --shell (:shell true) loads embedded mods/optional/shell-first.janet directly
         (os/cd old-cwd)
         (def sctx (app/make-runtime {:profile :repl :shell true :overrides @{:provider :mock} :safe true}))
         (t/eq true (u/get-in sctx [:state :shell-first/on]))

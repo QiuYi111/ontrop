@@ -1,6 +1,3 @@
-# self-evolve.janet -- live mods/*.janet self-evolution with :test & rollback.
-#
-#   .build/janet-1.43.1/build/janet examples/self-evolve.janet
 
 (import ../src/main :as app)
 (import ../src/kernel/core :as core)

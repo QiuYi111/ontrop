@@ -1,6 +1,3 @@
-# effects-demo.janet -- 4-primitive Live Janet + Scope in ~55 lines.
-#
-#   .build/janet-1.43.1/build/janet examples/effects-demo.janet
 
 (import ../src/kernel/core :as core)
 (import ../src/kernel/effects :as e)

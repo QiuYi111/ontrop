@@ -1,8 +1,3 @@
-# mods/core/skills.janet -- Agent Skills (SKILL.md + optional hybrid mod.janet/plugin.janet).
-#
-# Progressive disclosure: system prompt injects only skill names + descriptions;
-# full SKILL.md bodies, companion file paths, and optional mod.janet are loaded
-# on demand into `(core/scope :skill/<name> ...)` and cleaned up on unload.
 
 (import ../../kernel/util :as u)
 (import ../../kernel/paths :as paths)
@@ -288,7 +283,7 @@
         (when (>= (length buf) 2) (put terms (string buf) true))
         (buffer/clear buf))))
   (when (>= (length buf) 2) (put terms (string buf) true))
-  # Also extract CJK unigrams and bigrams for Chinese queries
+
   (def cjk @[])
   (var i 0)
   (def n (length low))

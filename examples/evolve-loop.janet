@@ -1,4 +1,3 @@
-# evolve-loop.janet -- live intercept on :agent/turn inside a disposable scope.
 
 (import ../src/main :as app)
 (import ../src/kernel/core :as core)

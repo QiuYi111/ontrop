@@ -1,7 +1,3 @@
-# plugins/repl/picker.janet -- filterable, scrollable interactive picker (:ui/pick).
-#
-# Zero cross-plugin imports: resolves :repl/theme and :repl/driver dynamically
-# so hot-swapping either immediately changes picker rendering.
 
 (import ../../kernel/core :as core)
 (import ./theme :as theme)

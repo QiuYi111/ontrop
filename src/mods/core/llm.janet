@@ -1,4 +1,3 @@
-# mods/core/llm.janet -- standard OpenAI/Anthropic/mock/echo streaming clients.
 
 (import ../../kernel/util :as u)
 (import ../../kernel/json :as json)

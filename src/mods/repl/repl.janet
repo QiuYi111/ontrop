@@ -1,4 +1,3 @@
-# mods/repl/repl.janet -- streaming interactive REPL orchestrator.
 
 (import ../../kernel/util :as u)
 (import ../../kernel/paths :as paths)
