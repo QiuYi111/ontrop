@@ -69,3 +69,7 @@ if [ "$SIZE" -ge 1048576 ]; then
   printf 'error: binary size %s exceeds 1 MB (1048576 bytes)\n' "$SIZE" >&2
   exit 1
 fi
+
+# Release gate: never ship an image with the builder's HOME baked in, and prove
+# the image boots under a fresh HOME without touching the real one.
+sh tools/check-image.sh build/ontrop

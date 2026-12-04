@@ -3,12 +3,13 @@
 (import ../../kernel/paths :as paths)
 (import ../../kernel/core :as core)
 
-(def default-dir (paths/sessions))
+(defn default-dir []
+  (paths/sessions))
 
 (defn session-dir []
   (or (dyn :ontrop/session-dir)
       (os/getenv "ONTROP_SESSION_DIR")
-      default-dir))
+      (default-dir)))
 
 (defn make-session [&opt opts]
   (def opts (or opts @{}))

@@ -34,6 +34,9 @@ jobs:
       - name: Build macOS binaries (arm64, x86_64, universal)
         run: VERSION="${{ steps.ver.outputs.version }}" sh tools/build-macos.sh
 
+      - name: Verify image paths and isolated-HOME boot
+        run: sh tools/check-image.sh build/ontrop build/ontrop-arm64 build/ontrop-x86_64
+
       - name: Run E2E test suite
         run: .build/janet-1.43.1/build/janet tests/run.janet
 
