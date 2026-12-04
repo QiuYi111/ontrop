@@ -1,4 +1,4 @@
-# ontrop
+![ontrop](images/ascii-art-text.png)
 
 **A 0.95 MiB live-programmable coding agent in Janet Lisp.**
 
