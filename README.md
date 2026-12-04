@@ -1,4 +1,4 @@
-![ontrop](images/ascii-art-text.png)
+![ontrop](images/ascii-art-text-2.png)
 
 **A 0.95 MiB live-programmable coding agent in Janet Lisp.**
 
