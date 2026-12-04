@@ -99,6 +99,68 @@
      :preview (if (empty? (string/trim content)) @[] @[(dim (u/one-line content 120))])
      :folded 0}))
 
+(defn- mutable
+  "Tool-output items are mutable tables. A restored or hand-built state may
+  hand back an immutable struct, and `put` on a struct raises
+  `expected array, table or buffer, got <struct ...>`; copy it instead."
+  [x]
+  (if (struct? x) (struct/to-table x) x))
+
+(defn- outputs!
+  "The live, mutable `:outputs` array of `s`. Entries that arrive as structs
+  (restored image, hand-built state, or a caller that skipped `@{}`) are
+  replaced in place, so every later `put` works and the toggle state sticks."
+  [s]
+  (if (struct? s)
+    # Cannot persist into an immutable struct; hand back a mutable copy so
+    # rendering and toggling still work instead of panicking.
+    (let [a @[]]
+      (each item (or (s :outputs) @[]) (array/push a (mutable item)))
+      a)
+    (do
+      (def outs (or (s :outputs)
+                    (let [a @[]] (put s :outputs a) a)))
+      (for i 0 (length outs)
+        (when (struct? (outs i))
+          (put outs i (struct/to-table (outs i)))))
+      outs)))
+
+(defn- find-output [s id]
+  (var found nil)
+  (each item (outputs! s)
+    (when (= id (item :id)) (set found item)))
+  found)
+
+(defn- output-lines
+  "Lines for one tool result: the full body when `:expanded`, else preview plus
+  the fold hint. Both directions go through here, so Ctrl+O is a real toggle."
+  [item width]
+  (def item (mutable item))
+  (def content (string (or (item :content) "")))
+  (def out @[])
+  (def inner (max 20 (- width 8)))
+  (if (item :expanded)
+    (do
+      (def all-ls (if (empty? (string/trim content)) @[] (u/lines content)))
+      (def max-v 200)
+      (each l (first-n all-ls max-v)
+        (array/push out (string "  " (theme/rail "│ ")
+                                (driver/cut-ansi (theme/dim l) inner (theme/enabled?)))))
+      (when (> (length all-ls) max-v)
+        (array/push out (string "  " (theme/rail "│ ")
+                                (theme/dim (string "… +" (- (length all-ls) max-v)
+                                                   " lines (/expand " (item :id) ")"))))))
+    (do
+      (each pv (or (item :preview) @[])
+        (array/push out (string "  " (theme/rail "│ ")
+                                (driver/cut-ansi pv inner (theme/enabled?)))))
+      (when (> (or (item :folded) 0) 0)
+        (array/push out (string "  " (theme/rail "│ ")
+                                (theme/dim (string "… +" (item :folded)
+                                                   " lines (Ctrl+O or /expand "
+                                                   (item :id) ")")))))))
+  out)
+
 (defn init! [ctx]
   (def md @{:stream nil})
   (put (ctx :state) :repl/md md)
@@ -197,10 +259,13 @@
                    (put s :output-id id)
                    (def verbose? (u/get-in c [:state :repl/verbose-tools]))
                    (def report (tool-report name (s :tool-args) content is-err))
-                   (array/push (s :outputs) {:id id :name name :content content :args (s :tool-args)
-                                             :folded (> (report :folded) 0)
-                                             :expanded (if verbose? true false)})
-                   (when (> (length (s :outputs)) 30) (array/remove (s :outputs) 0 1))
+                   (def item @{:id id :name name :content content :args (s :tool-args)
+                               :preview (report :preview)
+                               :folded (report :folded)
+                               :expanded (if verbose? true false)})
+                   (def outs (outputs! s))
+                   (array/push outs item)
+                   (when (> (length outs) 30) (array/remove outs 0 1))
                    (def width (max 40 (driver/width)))
                    (def glyph (if (report :bad) (theme/red "✗") (theme/green "✓")))
                    (def verb (theme/bold (theme/cyan (string/format "%-6s" name))))
@@ -214,51 +279,50 @@
                                        (if (empty? (report :meta)) "" (string "  " meta))
                                        " " (theme/rail "·") " "
                                        (theme/dim (if (< ms 1) "<1ms" (string ms "ms")))))
-                   (if verbose?
-                     (let [all-ls (if (empty? (string/trim content)) @[] (u/lines content))
-                           max-v 120
-                           shown-ls (first-n all-ls max-v)
-                           rem (max 0 (- (length all-ls) max-v))]
-                       (each l shown-ls
-                         (array/push block (string "  " (theme/rail "│ ")
-                                                   (driver/cut-ansi (theme/dim l) (max 20 (- width 8)) (theme/enabled?)))))
-                       (when (> rem 0)
-                         (array/push block
-                                     (string "  " (theme/rail "│ ")
-                                             (theme/dim (string "… +" rem " lines (/expand " id ")"))))))
-                     (do
-                       (each pv (report :preview)
-                         (array/push block (string "  " (theme/rail "│ ")
-                                                   (driver/cut-ansi pv (max 20 (- width 8)) (theme/enabled?)))))
-                       (when (> (report :folded) 0)
-                         (array/push block
-                                     (string "  " (theme/rail "│ ")
-                                             (theme/dim (string "… +" (report :folded) " lines (Ctrl+O or /expand " id ")")))))))
+                   (array/concat block (output-lines item width))
                    (emit-lines! block))))
 
   (core/reg/add! ctx :repl/keys
                  {:key :ctrl-o
                   :name :toggle-expand
                   :fn (fn [ed-arg c]
-                        (def next-v (not (u/get-in c [:state :repl/verbose-tools])))
-                        (put (c :state) :repl/verbose-tools next-v)
-                        (when ed-arg (editor/erase! ed-arg))
-                        (if next-v
+                        # Toggle the last shown tool result both ways, then say
+                        # which direction the next Ctrl+O will go. Every write is
+                        # protected: a key handler that throws kills the read
+                        # loop, and the loop only stops after the in-flight turn.
+                        (def width (max 40 (driver/width)))
+                        (def res
+                          (protect
+                           (do
+                             (when ed-arg (editor/erase! ed-arg))
+                             (def s (st))
+                             (def item (when s
+                                         (def outs (outputs! s))
+                                         (when (not (empty? outs)) (last outs))))
+                             (if item
+                               (do
+                                 (put item :expanded (not (item :expanded)))
+                                 (put (c :state) :repl/verbose-tools (item :expanded))
+                                 (theme/write (string (theme/dim (string "  [" (item :name)
+                                                                          " #" (item :id) "]"))
+                                                      (theme/newline)))
+                                 (each l (output-lines item width)
+                                   (theme/write (string l (theme/newline)))))
+                               (do
+                                 (def next-v (not (u/get-in c [:state :repl/verbose-tools])))
+                                 (put (c :state) :repl/verbose-tools next-v)))
+                             (theme/line (theme/dim
+                                          (if (u/get-in c [:state :repl/verbose-tools])
+                                            "· tool output expanded (Ctrl+O to fold)"
+                                            "· tool output folded (Ctrl+O to expand)")))
+                             (when ed-arg (editor/render! ed-arg))
+                             :handled)))
+                        (if (res 0)
+                          (res 1)
                           (do
-                            (when-let [s (st)
-                                       outs (s :outputs)
-                                       item (when (not (empty? outs)) (last outs))]
-                              (when (not (item :expanded))
-                                (put item :expanded true)
-                                (def width (max 40 (driver/width)))
-                                (theme/write (string (theme/dim (string "  [" (item :name) " #" (item :id) "]")) (theme/newline)))
-                                (each l (first-n (u/lines (item :content)) 200)
-                                  (theme/write (string "  " (theme/rail "│ ")
-                                                       (driver/cut-ansi (theme/dim l) (max 20 (- width 8)) (theme/enabled?))
-                                                       (theme/newline))))))
-                            (theme/line (theme/dim "· verbose tool output on (Ctrl+O to fold)")))
-                          (theme/line (theme/dim "· verbose tool output off (Ctrl+O to expand)")))
-                        :handled)}
+                            (theme/line (theme/red (string "! Ctrl+O: " (res 1))))
+                            (when ed-arg (editor/render! ed-arg))
+                            :handled)))}
                  :toggle-expand)
 
   (core/handle ctx :ui/info (fn [p _ c] (print-line! (theme/dim (string "· " (or (p :message) (p :msg) ""))))))

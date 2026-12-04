@@ -300,7 +300,10 @@
 (defn raw! []
   (when (tty?)
     (put ds :saved (string/trim (capture "stty -g" 2)))
-    (os/execute ["/bin/sh" "-c" "stty raw -echo opost onlcr"] :p)
+    # macOS maps Ctrl+O (0x0f) to VDISCARD by default, so the byte never
+    # reaches us in canonical mode and `stty raw` alone does not clear the
+    # cchars entry. Drop discard explicitly; `restore!` restores `stty -g`.
+    (os/execute ["/bin/sh" "-c" "stty raw -echo opost onlcr discard undef"] :p)
     (file/write stdout "\x1b[?2004h")
     (file/flush stdout)
     (ensure-width)
