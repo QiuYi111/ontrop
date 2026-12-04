@@ -1,4 +1,3 @@
-# mods/core/world-snap.janet -- Mind (Fiber) + World (temporary-index git write-tree) snapshots.
 
 (import ../../kernel/core :as core)
 (import ../../kernel/snapshot :as snap)

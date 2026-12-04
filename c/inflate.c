@@ -1,12 +1,6 @@
 #include "inflate.h"
 #include <string.h>
 
-/*
- * Minimal, zero-dependency RFC 1951 raw DEFLATE decompressor.
- * Supports stored blocks (BTYPE=0), fixed Huffman (BTYPE=1),
- * and dynamic Huffman (BTYPE=2).
- */
-
 #define MAX_BITS 15
 #define MAX_LCODES 286
 #define MAX_DCODES 30

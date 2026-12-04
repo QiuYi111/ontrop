@@ -1,4 +1,3 @@
-# tests/e2e-mods-persist.janet -- standalone binary, embedded source, native import, & ~/.ontrop/mods persistence.
 
 (import ./harness :as t)
 (import ../src/kernel/util :as u)
@@ -31,13 +30,11 @@
                             " ONTROP_MODS_DIR=" (u/sh-quote (string tmp "/mods"))
                             " ./ontrop "))
 
-    # 1. Verify embedded source tree works with NO local src/ and minimal PATH
     (def s1 (run-cmd (string env-prefix "--provider mock --no-color --no-setup")
                      ", (find-source \"boot-load!\")\n/quit\n"))
     (t/eq 0 (s1 :code))
     (t/ok (string/find "kernel/mods.janet" (s1 :out)))
 
-    # 2. Process A: evolve a mod using native (import ../../kernel/core :as core) + add-command!
     (def mod-src-file (string tmp "/hello.janet"))
     (u/write-file mod-src-file
                   (string/join
@@ -56,19 +53,16 @@
     (t/ok (string/find ":ok true" (ev1 :out)))
     (t/ok (= :file (os/stat (string tmp "/mods/hello.janet") :mode)))
 
-    # 3. Process B: /hello MUST be active automatically!
     (def s2 (run-cmd (string env-prefix "--provider mock --no-color --no-setup")
                      "/hello\n/quit\n"))
     (t/eq 0 (s2 :code))
     (t/ok (string/find "hello-from-mod:3:30" (s2 :out)))
 
-    # 4. --safe skips user mods
     (def s3 (run-cmd (string env-prefix "--safe --provider mock --no-color --no-setup")
                      "/hello\n/quit\n"))
     (t/eq 0 (s3 :code))
     (t/ok (string/find "unknown command /hello" (s3 :out)))
 
-    # 5. Disable persists across restart
     (def dis (run-cmd (string env-prefix "disable hello")))
     (t/eq 0 (dis :code))
     (def s4 (run-cmd (string env-prefix "--provider mock --no-color --no-setup")
@@ -76,7 +70,6 @@
     (t/eq 0 (s4 :code))
     (t/ok (string/find "unknown command /hello" (s4 :out)))
 
-    # 6. Rollback restores previous version
     (u/write-file mod-src-file "(add-command! ctx {:name \"hello\" :run (fn [_ _] \"v2\")})")
     (run-cmd (string env-prefix "evolve " (u/sh-quote mod-src-file) " hello"))
     (u/write-file mod-src-file "(add-command! ctx {:name \"hello\" :run (fn [_ _] \"v3\")})")
@@ -88,7 +81,6 @@
     (t/eq 0 (s5 :code))
     (t/ok (string/find "v2" (s5 :out)))
 
-    # 6b. REPL /disable unloads & disables a multi-version mod in one shot
     (u/write-file mod-src-file "(add-command! ctx {:name \"hello\" :run (fn [_ _] \"v4\")})")
     (run-cmd (string env-prefix "evolve " (u/sh-quote mod-src-file) " hello"))
     (def s6 (run-cmd (string env-prefix "--provider mock --no-color --no-setup")
@@ -106,7 +98,6 @@
     (t/eq 0 (s6c :code))
     (t/ok (string/find "unknown command /disable" (s6c :out)))
 
-    # 7. Runtime HOME (WITHOUT ONTROP_MODS_DIR) isolates to <tmp>/.ontrop/mods/
     (def home-only-prefix (string "cd " (u/sh-quote tmp)
                                   " && env -i HOME=" (u/sh-quote tmp)
                                   " PATH=/usr/bin:/bin ./ontrop "))
@@ -131,12 +122,10 @@
     (setdyn :ontrop/session-dir (string tmp "/sessions"))
     (def ctx (app/make-runtime {:profile :headless :overrides @{:provider :mock} :safe true}))
 
-    # 1. Fuzzy hint on wrong source path
     (def sr (protect (sources/read "src/repl/commands.janet")))
     (t/eq false (sr 0))
     (t/ok (string/find "mods/repl/commands.janet" (sr 1)))
 
-    # 2. evolve {:path ... :name ... :test ...}
     (def ext-file (string tmp "/ext-greeter.janet"))
     (u/write-file ext-file "(add-command! ctx {:name \"greet\" :run (fn [_ _] \"hi-v1\")})")
     (def ev-tool ((core/reg/get ctx :tools "evolve") :fn))
@@ -145,25 +134,21 @@
     (t/ok (string/find "\"ok\":true" r1))
     (t/eq "hi-v1" (((core/reg/get ctx :commands "greet") :run) ctx @[]))
 
-    # 3. evolve {:name ... :old ... :new ...} patches ~/.ontrop/mods/<name>.janet in place
     (def r2 (ev-tool {:name "greeter" :old "hi-v1" :new "hi-v2"} ctx))
     (t/ok (string/find "\"ok\":true" r2))
     (t/eq "hi-v2" (((core/reg/get ctx :commands "greet") :run) ctx @[]))
 
-    # 4. Edit mod file on disk, then reload with evolve {:name ...}
     (u/write-file (string tmp "/mods/greeter.janet")
                   "(add-command! ctx {:name \"greet\" :run (fn [_ _] \"hi-v3\")})")
     (def r3 (ev-tool {:name "greeter"} ctx))
     (t/ok (string/find "\"ok\":true" r3))
     (t/eq "hi-v3" (((core/reg/get ctx :commands "greet") :run) ctx @[]))
 
-    # 5. eval tool has mods/list & mods/load!
     (def eval-tool ((core/reg/get ctx :tools "eval") :fn))
     (def evr (eval-tool {:code "(do (mods/load! \"greeter\") (length (mods/list)))"} ctx))
     (t/ok (string? evr))
     (t/ok (string/find "=> 1" evr))
 
-    # 6. evolve {:verify true} succeeds without mutating struct or leaking :ui/* events
     (var ui-leaks 0)
     (core/handle ctx :ui/tool-end (fn [_ _ _] (++ ui-leaks)))
     (core/handle ctx :ui/delta (fn [_ _ _] (++ ui-leaks)))

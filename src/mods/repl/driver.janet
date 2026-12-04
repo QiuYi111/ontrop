@@ -1,6 +1,3 @@
-# plugins/repl/driver.janet -- stateless raw terminal driver, key decoder, bracketed paste.
-#
-# All runtime state lives in (ctx :state) :repl/driver-state and cleans up on unmount.
 
 (import ../../kernel/core :as core)
 

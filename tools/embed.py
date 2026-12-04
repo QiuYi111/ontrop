@@ -10,7 +10,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_DIR = os.path.join(ROOT, "src")
 OUT_PATH = os.path.join(SRC_DIR, "kernel", "embedded_assets.janet")
 
-
 def janet_bytes_literal(data: bytes) -> str:
     out = ['"']
     for b in data:
@@ -30,7 +29,6 @@ def janet_bytes_literal(data: bytes) -> str:
             out.append(f"\\x{b:02x}")
     out.append('"')
     return "".join(out)
-
 
 def main():
     entries = []
@@ -77,7 +75,6 @@ def main():
     print(
         f"embedded {len(entries)} assets ({len(raw)} -> {len(compressed)} bytes) -> {os.path.relpath(OUT_PATH, ROOT)}"
     )
-
 
 if __name__ == "__main__":
     main()

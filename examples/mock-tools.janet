@@ -1,5 +1,4 @@
-# Deterministic tool-use script for the mock provider.
-# Each pair is: one assistant turn with tool calls, then one final answer.
+
 @[{:content ""
    :tool-calls @[{:id "c1" :name "read" :arguments @{:path "sample.txt"}}
                  {:id "c2" :name "bash" :arguments @{:command "wc -l sample.txt"}}]

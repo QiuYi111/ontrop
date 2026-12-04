@@ -1,6 +1,3 @@
-# time-travel.janet -- execution-state branching, not transcript replay.
-#
-#   .build/janet-1.43.1/build/janet examples/time-travel.janet
 
 (import ../src/main :as app)
 (import ../src/kernel/core :as core)

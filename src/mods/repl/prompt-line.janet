@@ -1,4 +1,3 @@
-# mods/repl/prompt-line.janet -- modular status & prompt bar (:repl/prompt-segments).
 
 (import ../../kernel/core :as core)
 (import ../core/config :as config)

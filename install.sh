@@ -1,16 +1,5 @@
 #!/bin/sh
-# ontrop installer (macOS)
-#
-#   curl -fsSL https://raw.githubusercontent.com/QiuYi111/ontrop/main/install.sh | sh
-#
-# Options (pass after `sh -s --`):
-#   --prefix DIR        install into DIR/bin (default: ~/.local/bin)
-#   --version TAG       install a specific release tag (default: latest)
-#   --no-modify-path    never edit shell rc files
-#   --mirror MODE       auto | jsdelivr | github (default: auto)
-#
-# Environment equivalents: ONTROP_PREFIX, ONTROP_VERSION, ONTROP_MODIFY_PATH=0,
-# ONTROP_MIRROR
+
 set -eu
 
 REPO="QiuYi111/ontrop"
@@ -48,7 +37,7 @@ case "$(uname -m)" in
 esac
 
 resolve_latest() {
-  # API first: the /releases/latest redirect can be cached by a CDN for minutes
+
   tag=$(curl -fsSL -H 'Cache-Control: no-cache' \
           "https://api.github.com/repos/$REPO/releases/latest?cb=$(date +%s)" 2>/dev/null \
         | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
@@ -56,7 +45,7 @@ resolve_latest() {
   case "$tag" in
     v[0-9]*) printf '%s\n' "$tag"; return 0 ;;
   esac
-  # fallback: GET + redirect (no API rate limit)
+
   tag=$(curl -fsSL -o /dev/null -w '%{url_effective}' \
           "https://github.com/$REPO/releases/latest?cb=$(date +%s)" 2>/dev/null \
         | sed -n 's#.*/tag/##p')
@@ -115,7 +104,6 @@ say ""
 say "installed: $BINPATH"
 "$BINPATH" --version
 
-# A Homebrew or older install earlier in PATH would shadow this one.
 BREW_BIN=""
 if command -v brew >/dev/null 2>&1; then
   BREW_BIN="$(brew --prefix 2>/dev/null)/bin/$BIN"

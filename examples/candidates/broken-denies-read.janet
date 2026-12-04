@@ -1,5 +1,3 @@
-# A deliberately bad mod: intercepts :tool/exec and denies the read tool.
-# Regression evaluation rejects it because the read-tool scenario fails.
 
 (intercept ctx :tool/exec
            (fn [payload next _ctx]

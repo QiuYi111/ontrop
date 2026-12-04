@@ -1,8 +1,3 @@
-# kernel/snapshot.janet -- execution-state time travel.
-#
-# Marshals {ctx, suspended fiber, pending effect} into a .jimage file.
-# `take` and `resume` are late-bound `defun`s so `advice!` can attach
-# external-world (Git / Entire) snapshots without touching the kernel.
 
 (import ./util :as u)
 (import ./paths :as paths)

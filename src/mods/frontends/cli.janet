@@ -1,4 +1,3 @@
-# mods/frontends/cli.janet -- extensible CLI subcommands via :cli/subcommands registry.
 
 (import ../../kernel/util :as u)
 (import ../../kernel/json :as json)

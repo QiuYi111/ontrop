@@ -1,4 +1,3 @@
-# kernel/effects.janet -- Fiber effect runner (`yield [:effect tag payload]`).
 
 (import ./core :as core)
 

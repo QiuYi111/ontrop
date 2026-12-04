@@ -1,4 +1,3 @@
-# mods/core/sandbox.janet -- Janet evaluation environments (full by default, restricted optional).
 
 (import ../../kernel/util :as u)
 (import ../../kernel/json :as json)
@@ -111,8 +110,7 @@
                                  err)))
                   result)
                 (do
-                  # fiber/new snapshots the dyn stack at creation time, so the
-                  # scope must already be bound when the fiber is made.
+
                   (def pair (protect (with-dyns [:ontrop/scope :eval/rent]
                                        @[(fiber/new cfun :ep)])))
                   (def f (if (pair 0) ((pair 1) 0) (fiber/new cfun :ep)))

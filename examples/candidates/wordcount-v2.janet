@@ -1,5 +1,3 @@
-# v2 of the wordcount mod: adds a "shout" tool on top of wordcount.
-# Saving to the same mod name backs up v1 in ~/.ontrop/mods/.history/.
 
 (add-tool!
  ctx

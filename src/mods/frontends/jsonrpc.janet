@@ -1,4 +1,3 @@
-# mods/frontends/jsonrpc.janet -- `--json` newline-delimited JSON-RPC frontend.
 
 (import ../../kernel/util :as u)
 (import ../../kernel/json :as json)

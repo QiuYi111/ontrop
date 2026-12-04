@@ -1,4 +1,3 @@
-# plugins/core/agent-loop.janet -- the agent turn loop, as a hot-swappable plugin.
 
 (import ../../kernel/effects :as effects)
 (import ../../kernel/core :as core)

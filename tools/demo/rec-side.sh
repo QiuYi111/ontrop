@@ -1,13 +1,5 @@
 #!/bin/sh
-# tools/demo/rec-side.sh -- Record a real ontrop /side self-evolution session with asciinema.
-#
-# Runs in a clean empty temp workspace (/tmp/ontrop-rec-side/work) with isolated HOME:
-#   - /side genuinely does not exist at the start
-#   - repo AGENTS.md / .entire/agent-guide.md / docs/side.cast do not distract the agent
-#   - your real ~/.ontrop/mods/ and ~/.ontrop/sessions/ are untouched
-#
-# After recording, convert + trim dead wait time into docs/demo-evolve.gif:
-#   python3 tools/demo/cast2gif.py docs/side.cast docs/demo-evolve.gif
+
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)

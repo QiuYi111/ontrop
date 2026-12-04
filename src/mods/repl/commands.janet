@@ -1,4 +1,3 @@
-# mods/repl/commands.janet -- slash commands as stateless reversible registrations.
 
 (import ../../kernel/util :as u)
 (import ../../kernel/json :as json)
@@ -311,13 +310,11 @@
   (unless path (error (string "no such snapshot: " spec)))
   (def shot (snap/load path {:builtins (u/get-in ctx [:state :builtins])}))
 
-  # 1. Restore World (git write-tree) without touching real git index or HEAD
   (when-let [w (world-snap/restore-world! path)]
     (theme/line (string "  " (theme/green "◈ world restored ")
                         (theme/dim (string "tree " (string/slice (w :tree) 0 7)
                                            " · git index & HEAD untouched")))))
 
-  # 2. Rewind active/persisted session to snapshot head so Branch A stays in /tree
   (def snap-head (or (shot :session-head) (u/get-in shot [:ctx :session :head])))
   (def snap-sid (or (shot :session-id) (u/get-in shot [:ctx :session :id])))
   (def orig-file (u/get-in shot [:ctx :session :file]))
@@ -336,7 +333,6 @@
 
     (put ctx :session ((shot :ctx) :session)))
 
-  # 3. Resume Mind (suspended Fiber) through live REPL UI, with optional redirect
   (def redirect (string/trim (string/join (slice args 1) " ")))
   (def has-redirect (not (empty? redirect)))
   (def pend (shot :pending))
