@@ -1,0 +1,42 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M8ZPSEATCSM0WF3N1DPGCFJN",
+  "session_id": "1e79a2e6-0c04-4835-98ef-4445e6c96c06",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-04T05:00:20.019421Z",
+  "branch": "feat/live-fn-c-dispatch",
+  "checkpoints_count": 2,
+  "save_step_count": 1,
+  "files_touched": [
+    "examples/time-travel.janet",
+    "tests/e2e-llm-context.janet",
+    "tests/e2e-repl.janet"
+  ],
+  "agent": "Antigravity",
+  "model": "",
+  "turn_id": "08fc2f1fa1ea",
+  "session_token_usage": {
+    "input_tokens": 19458656,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 238206847,
+    "output_tokens": 1115026,
+    "api_call_count": 960
+  },
+  "redaction": {
+    "replacements": 14,
+    "layers": {
+      "betterleaks": 10,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 6,
+      "credentialed_uri": 0,
+      "entropy": 6,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 85
+  }
+}
