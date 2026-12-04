@@ -1,7 +1,7 @@
 #!/bin/sh
 
 set -eu
-VERSION="${VERSION:-0.7.2}"
+VERSION="${VERSION:-0.7.3}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD="$ROOT/.build"
 JANET_VERSION=1.43.1

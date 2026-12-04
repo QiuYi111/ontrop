@@ -29,6 +29,7 @@
 (import ./mods/repl/theme :as tui-theme)
 (import ./mods/repl/picker :as tui-picker)
 (import ./mods/repl/editor :as tui-editor)
+(import ./mods/repl/paste :as tui-paste)
 (import ./mods/repl/prompt-line :as tui-prompt)
 (import ./mods/repl/markdown :as tui-md)
 (import ./mods/repl/completion :as tui-comp)
@@ -39,7 +40,7 @@
 (import ./mods/frontends/cli :as fe-cli)
 (import ./mods/frontends/jsonrpc :as fe-json)
 
-(def VERSION "0.7.2")
+(def VERSION "0.7.3")
 
 (defmacro- register-mods! [& pairs]
   (def env (curenv))
@@ -211,6 +212,7 @@
                           [:repl/theme tui-theme/init!]
                           [:repl/picker tui-picker/init!]
                           [:repl/editor tui-editor/init!]
+                          [:repl/paste tui-paste/init!]
                           [:repl/prompt-line tui-prompt/init!]
                           [:repl/markdown tui-md/init!]
                           [:repl/completion tui-comp/init!]

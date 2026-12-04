@@ -26,7 +26,8 @@
   (block
    ["You are ontrop, a live-hackable Janet Lisp agent harness."
     "REPL prefixes: plain text (chat/steer), /cmd (commands), ,expr (live Janet eval via :live/eval), !cmd (shell)."
-    "Inspect runtime via `mods`, `source`, or `(describe ctx)`; activate built-in or external skills via `skill` before guessing."]))
+    "Inspect runtime via `mods`, `source`, or `(describe ctx)`; activate built-in or external skills via `skill` before guessing."
+    "Batch independent read-only calls (read, grep, glob, source) into one response; keep dependent or mutating calls in separate steps."]))
 
 (defn environment-section [ctx]
   (def br (git-branch))

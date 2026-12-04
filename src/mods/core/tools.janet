@@ -49,7 +49,10 @@
     (string "file has " n " lines; offset " from " is past the end")
     (do
       (def buf (buffer/new 4096))
-      (buffer/push-string buf (string "lines " from "-" to " of " n "\n"))
+      (buffer/push-string buf
+        (string "lines " from "-" to " of " n
+                (if (>= to n) " (EOF)" " (more below)")))
+      (buffer/push-string buf "\n")
       (for i (dec from) to
         (def line (all i))
         (buffer/push-string

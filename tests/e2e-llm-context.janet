@@ -227,6 +227,7 @@
 (t/test "bash 250KB output does not deadlock, read rejects binary, eval uses full Janet + respects :deny-tools"
   (fn []
     (def tmp (string "/tmp/ontrop-tls-e2e-" (os/time) "-" (math/floor (* 100000 (math/random)))))
+    (def old-cwd (os/cwd))
     (u/ensure-dir tmp)
     (setdyn :ontrop/mods-dir (string tmp "/mods"))
     (setdyn :ontrop/session-dir (string tmp "/sessions"))
@@ -261,6 +262,20 @@
     (t/ok (string/find "a|b literal" (g-lit :content)))
     (t/eq nil (string/find "alpha" (g-lit :content)))
 
+    (spit (string tmp "/lines.txt") "l1\nl2\nl3\n")
+    (def part (core/dispatch ctx :tool/exec {:call {:name "read" :arguments @{:path "lines.txt" :limit 2}}}))
+    (t/ok (string/find "(more below)" (part :content)))
+    (def lastp (core/dispatch ctx :tool/exec {:call {:name "read" :arguments @{:path "lines.txt" :offset 3}}}))
+    (t/ok (string/find "(EOF)" (lastp :content)))
+
+    (os/cd old-cwd)
     (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
+
+(t/test "system prompt asks for batched independent read-only calls"
+  (fn []
+    (def ctx (app/make-runtime @{:overrides @{:provider :mock} :safe true}))
+    (def sys (context/system-prompt ctx))
+    (t/ok (string/find "Batch independent read-only calls" sys))
+    (t/ok (string/find "read, grep, glob, source" sys))))
 
 (t/run "e2e-llm-context")

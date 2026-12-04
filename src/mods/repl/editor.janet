@@ -4,6 +4,7 @@
 (import ./driver :as driver)
 (import ./theme :as theme)
 (import ./picker :as picker)
+(import ./paste :as paste)
 
 (defn- prev-boundary [s i]
   (var j (max 0 (dec i)))
@@ -63,22 +64,59 @@
 (defn- display-buf [s]
   (string/replace-all "\n" " ↵ " (string/replace-all "\r" "" s)))
 
-(defn- visible-window [ed avail]
-  (def buf (display-buf (ed :buf)))
-  (def cur (min (length buf) (ed :cur)))
-  (def total (driver/display-width buf))
+# Map a raw buffer byte index to a byte index in display-buf. display-buf drops
+# "\r" and turns each "\n" into " ↵ " (5 bytes), so raw offsets must not be
+# used against the display string: they land mid-character.
+(defn- display-index [raw upto]
+  (var i 0)
+  (var n 0)
+  (while (< i upto)
+    (def b (in raw i))
+    (cond
+      (= b 0x0d) nil
+      (= b 0x0a) (+= n 5)
+      (+= n 1))
+    (++ i))
+  n)
+
+(defn visible-window [ed avail]
+  (def raw (ed :buf))
+  (def buf (display-buf raw))
+  (def cur (min (length buf) (display-index raw (min (length raw) (ed :cur)))))
+  # Bounding the measured span keeps this O(avail) instead of O(buffer). One
+  # byte is at most one display column, so 4*avail bytes cover `avail` columns.
+  (def tail-from (max 0 (- (length buf) (* 4 avail))))
+  (def total (if (= tail-from 0)
+               (driver/display-width buf)
+               (+ avail 1 (driver/display-width (string/slice buf tail-from)))))
   (if (<= total avail)
     {:text buf :pre "" :cursor (driver/display-width (string/slice buf 0 cur))}
     (do
-      (var start 0)
+      # Walk backwards from the cursor once. The old version recomputed the whole
+      # slice width on every step, which made render! O(n^2): 2400 chars took 1.2 s.
       (def target (+ avail -2))
-      (while (and (< start cur)
-                  (> (driver/display-width (string/slice buf start cur)) target))
-        (set start (next-boundary ed buf start)))
-      (def pre-text (if (> start 0) "…" ""))
-      {:text (string/slice buf start)
-       :pre pre-text
-       :cursor (driver/display-width (string/slice buf start cur))})))
+      (var from cur)
+      (var acc 0)
+      (while (> from 0)
+        (def prev (prev-boundary buf from))
+        (def w (driver/char-width ((driver/utf8-step buf prev) 1)))
+        (if (> (+ acc w) target)
+          (break)
+          (do (+= acc w) (set from prev))))
+      # Cap the forward extent too: the old version sliced to the end of the
+      # buffer, so a cursor at the head of a 200 KB buffer wrote 200 KB per keystroke.
+      (var to cur)
+      (var fwd 0)
+      (def target-fwd (- avail 2 acc))
+      (while (< to (length buf))
+        (def step (driver/utf8-step buf to))
+        (def w (driver/char-width (step 1)))
+        (if (>= (+ fwd w) (max 1 target-fwd))
+          (break)
+          (do (+= fwd w) (set to (+ to (step 0))))))
+      {:text (string (string/slice buf from to) (if (< to (length buf)) "…" ""))
+       :pre (if (> from 0) "…" "")
+       :cursor acc})))
 
 (defn render! [ed]
   (unless (ed :silent)
@@ -164,8 +202,12 @@
     (set (ed :cur) (length (ed :buf)))
     (set (ed :menu) nil)))
 
-(defn- normalize-paste [s]
-  (string/replace-all "\r" "\n" (string/replace-all "\r\n" "\n" s)))
+(defn- collapse-paste
+  "Long pastes become `@/abs/path`; short ones stay inline. A reference gets a
+  trailing space so typing after a paste cannot corrupt the path."
+  [s]
+  (def out (paste/collapse (paste/normalize s)))
+  (if (string/has-prefix? "@" out) (string out " ") out))
 
 (defn handle! [ed key]
   (def c (ed :ctx))
@@ -188,10 +230,10 @@
         handled-custom
         (cond
           (and (dictionary? key) (key :paste))
-          (do (insert-text! ed (normalize-paste (key :paste))) nil)
+          (do (insert-text! ed (collapse-paste (key :paste))) nil)
           (= key :cmd-v)
           (do (when-let [txt (driver/clipboard-paste)]
-                (insert-text! ed (normalize-paste txt)))
+                (insert-text! ed (collapse-paste txt)))
               nil)
           (= key :cmd-c)
           (do (when (not (empty? (ed :buf)))

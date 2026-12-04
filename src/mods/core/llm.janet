@@ -17,6 +17,7 @@
    :effective-context-budget (fn [cfg] (config/effective-context-budget cfg ctx))
    :effective-effort config/effective-effort
    :provider-name config/provider-name
+   :config-path config/config-path
    :require-key config/require-key
    :model-info (fn [cfg] (config/model-info ctx cfg))})
 
