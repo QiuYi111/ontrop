@@ -127,7 +127,12 @@ Janet ontrop_live_fn_unwrap(Janet callee) {
         OntropLiveFn *lf = (OntropLiveFn *) janet_unwrap_abstract(callee);
         Janet impl = lf->impl;
         if (janet_checktype(impl, JANET_NIL)) {
-            janet_panicf("uninitialized live-fn %v", lf->sym);
+            /* Unbound cells are never called: nil is what dispose! writes, so a
+               call means the symbol no longer has a live definition. */
+            if (janet_checktype(lf->sym, JANET_SYMBOL) || janet_checktype(lf->sym, JANET_STRING)) {
+                janet_panicf("undefined defun: %v", lf->sym);
+            }
+            janet_panic("undefined defun: <live-fn>");
         }
         if (impl.u64 == callee.u64) {
             janet_panicf("self-referential live-fn %v", lf->sym);
@@ -153,8 +158,11 @@ static Janet cfun_live_fn_set(int32_t argc, Janet *argv) {
     janet_fixarity(argc, 2);
     OntropLiveFn *lf = get_livefn(argv, 0);
     Janet impl = argv[1];
-    if (!janet_checktypes(impl, JANET_TFLAG_FUNCTION | JANET_TFLAG_CFUNCTION)) {
-        janet_panicf("live-fn-set!: expected a function, got %v", impl);
+    /* nil is a legal unbind: the cell stays interned so a later bind on the
+       same symbol revives every existing call site without a new lookup. */
+    if (!janet_checktype(impl, JANET_NIL) &&
+            !janet_checktypes(impl, JANET_TFLAG_FUNCTION | JANET_TFLAG_CFUNCTION)) {
+        janet_panicf("live-fn-set!: expected a function or nil, got %v", impl);
     }
     lf->impl = impl;
     return impl;

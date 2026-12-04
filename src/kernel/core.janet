@@ -74,6 +74,23 @@
         (set cur (fn [& args] (apply wrap prev args))))))
   cur)
 
+(defn- entry-empty? [entry]
+  (and (empty? (entry :base)) (empty? (entry :advices))))
+
+(defn- drop-if-empty!
+  "Forget `sym` once its last base and advice are gone. The cell is unbound in
+  C (`nil`), so any surviving call site panics with `undefined defun: sym`
+  instead of silently running a stale closure, and `list-fns` stops listing it.
+  The C-side registry still interns the same cell per symbol, so a later
+  `defun` of `sym` revives existing call sites without a new lookup."
+  [sym entry]
+  (when (and (entry-empty? entry) (= entry (get fns sym)))
+    (def cell (get entry :cell))
+    (when cell
+      (put entry :impl nil)
+      (live-fn-set! cell nil))
+    (put fns sym nil)))
+
 (defn- rebuild-fn!
   "Recompute the active implementation of `entry` and publish it into its
   LiveFn cell. Existing references to the cell, including ones captured by a
@@ -85,6 +102,13 @@
   (if cell
     (live-fn-set! cell impl))
   impl)
+
+(defn- rebuild-or-drop!
+  "Rebuild `entry`, or drop the symbol when nothing is left to dispatch to."
+  [sym entry]
+  (if (entry-empty? entry)
+    (drop-if-empty! sym entry)
+    (rebuild-fn! entry)))
 
 (defn reserve-fn!
   "Return the process-wide LiveFn cell for `sym`, creating it if needed.
@@ -107,7 +131,7 @@
   (rebuild-fn! entry)
   (on-dispose! (fn []
                  (remove-by-id! (entry :base) id)
-                 (rebuild-fn! entry)))
+                 (rebuild-or-drop! sym entry)))
   (entry :cell))
 
 (each [sym v]
@@ -133,11 +157,12 @@
   []
   (var n 0)
   (eachp [sym entry] fns
-    (def cell (live-fn-intern sym))
-    (put entry :cell cell)
-    (when-let [impl (entry :impl)]
-      (live-fn-set! cell impl)
-      (++ n)))
+    (when entry
+      (def cell (live-fn-intern sym))
+      (put entry :cell cell)
+      (when-let [impl (entry :impl)]
+        (live-fn-set! cell impl)
+        (++ n))))
   n)
 
 (defn advice!
@@ -157,7 +182,7 @@
   (rebuild-fn! entry)
   (on-dispose! (fn []
                  (remove-by-id! (entry :advices) id)
-                 (rebuild-fn! entry)))
+                 (rebuild-or-drop! sym entry)))
   id)
 
 (defn revert!
@@ -169,18 +194,18 @@
     (not (empty? (entry :advices))) (array/pop (entry :advices))
     (> (length (entry :base)) 1) (array/pop (entry :base))
     (error (string "cannot revert base definition of " sym)))
-  (rebuild-fn! entry)
+  (rebuild-or-drop! sym entry)
   {:sym sym :bases (length (entry :base)) :advices (length (entry :advices))})
 
 (defn list-fns []
-  (sort (keys fns)))
+  (sort (keep |(when (get fns $) $) (keys fns))))
 
 (defn fn-bindings
   "Return a table mapping every active `defun` symbol to its late-bound dispatcher."
   []
   (def out @{})
   (eachp [sym entry] fns
-    (when (entry :cell)
+    (when (and entry (entry :cell))
       (put out sym (entry :cell))))
   out)
 
@@ -394,6 +419,6 @@
 (defn describe [ctx]
   {:id (ctx :id)
    :scopes (active-scopes)
-   :fns (length fns)
+   :fns (length (list-fns))
    :effects (sort (keys (ctx :handlers)))
    :registries (tabseq [[k v] :pairs (ctx :registries)] k (length v))})
