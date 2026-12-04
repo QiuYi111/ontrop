@@ -35,6 +35,10 @@
     (t/eq 0 (s1 :code))
     (t/ok (string/find "kernel/mods.janet" (s1 :out)))
 
+    (def p1 (run-cmd (string env-prefix "--provider echo --no-color --no-setup -p 'hi'")))
+    (t/eq 0 (p1 :code))
+    (t/ok (string/find "[echo provider]" (p1 :out)))
+
     (def mod-src-file (string tmp "/hello.janet"))
     (u/write-file mod-src-file
                   (string/join
@@ -159,6 +163,37 @@
     (t/ok (string/find "\"ok\":true" vr))
     (t/ok (string/find "\"pass\":true" vr))
     (t/eq 0 ui-leaks)
+
+    (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
+
+(t/test "user mod with top-level defn/defun loads as live definitions"
+  (fn []
+    (def tmp (string "/tmp/ontrop-livemod-" (os/time) "-" (math/floor (* 100000 (math/random)))))
+    (u/ensure-dir (string tmp "/mods"))
+    (u/ensure-dir (string tmp "/sessions"))
+    (setdyn :ontrop/mods-dir (string tmp "/mods"))
+    (setdyn :ontrop/session-dir (string tmp "/sessions"))
+    (def ctx (app/make-runtime {:profile :headless :overrides @{:provider :mock} :safe true}))
+
+    (u/write-file (string tmp "/mods/livemod.janet")
+                  (string/join
+                   @["(defn greet [x] (string \"hello \" x))"
+                     "(defun shout [x] (string \"HELLO \" (string/upper x)))"
+                     "(add-command! ctx {:name \"livegreet\" :group \"agent\""
+                     "                   :run (fn [_ _] (greet \"mod\"))})"]
+                   "\n"))
+    (def eval-tool ((core/reg/get ctx :tools "eval") :fn))
+    (def loaded (eval-tool {:code "(do (mods/load! \"livemod\") (length (mods/list)))"} ctx))
+    (t/ok (string? loaded))
+    (t/ok (not (string/find "compile error" loaded)))
+    (t/ok (some |(= $ 'livemod/greet) (core/list-fns)))
+
+    (def run (fn [] (((core/reg/get ctx :commands "livegreet") :run) ctx @[])))
+    (t/eq "hello mod" (run))
+    (core/advice! 'livemod/greet (fn [orig x] (string "adv:" (orig x))))
+    (t/eq "adv:hello mod" (run))
+    (t/ok (some |(= $ 'shout) (core/list-fns)))
+    (t/eq "HELLO MOD" (((core/fn-bindings) 'shout) "mod"))
 
     (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
 

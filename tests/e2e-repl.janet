@@ -117,9 +117,20 @@
     (def pasted (dec "\x1b[200~line1\nline2\x1b[201~"))
     (t/eq 1 (length pasted))
     (t/eq "line1\nline2" ((pasted 0) :paste))
+
+    (def paste-tmp (string "/tmp/ontrop-paste-e2e-" (os/time) "-" (math/floor (* 100000 (math/random)))))
+    (setdyn :ontrop/paste-dir paste-tmp)
     (def ed (editor/make-editor {:silent true}))
     (editor/handle! ed (pasted 0))
-    (t/eq "line1\nline2" (editor/value ed))
+    (def collapsed (editor/value ed))
+    (t/ok (string/has-prefix? "@" collapsed))
+    (t/ok (string/has-suffix? " " collapsed))
+    (t/eq "line1\nline2" (u/read-file (string/slice collapsed 1 (- (length collapsed) 1))))
+    (editor/reset! ed)
+    (editor/handle! ed {:paste "one short line"})
+    (t/eq "one short line" (editor/value ed))
+    (setdyn :ontrop/paste-dir nil)
+    (protect (os/execute ["/bin/rm" "-rf" paste-tmp] :p))
     (t/eq @[:cmd-v] (dec "\x1b[118;9u"))
     (t/eq @[:cmd-c] (dec "\x1b[99;9u"))
     (t/ok (repl/interactive-cmd? "ssh mac-mini"))
@@ -254,5 +265,38 @@
        (os/cd old-cwd)
        (protect (os/execute ["/bin/rm" "-rf" tmp] :p))
        (error e)))))
+
+(t/test "editor window fits the width, maps CJK/CRLF cursor bytes exactly, and caps a 200 KB buffer"
+  (fn []
+    (defn win [buf cur avail]
+      (def ed (editor/make-editor {:silent true}))
+      (put ed :buf buf)
+      (put ed :cur cur)
+      (editor/visible-window ed avail))
+
+    (def crlf (win "a\r\nb" 4 40))
+    (t/eq "a ↵ b" (crlf :text))
+    (t/eq "" (crlf :pre))
+    (t/eq 5 (crlf :cursor))
+
+    (def cjk (win "中文\nabc" (length "中文\nabc") 40))
+    (t/eq "中文 ↵ abc" (cjk :text))
+    (t/eq 10 (cjk :cursor))
+
+    (def big (string/repeat "x" 200000))
+    (def t0 (os/clock))
+    (def tail (win big (length big) 40))
+    (def ms (* 1000 (- (os/clock) t0)))
+    (t/ok (<= (+ (driver/display-width (tail :pre))
+                 (driver/display-width (tail :text)))
+              40))
+    (t/eq "…" (tail :pre))
+    (t/ok (< ms 500) (string "render took " ms " ms"))
+
+    (def head (win big 0 40))
+    (t/eq "" (head :pre))
+    (t/eq 0 (head :cursor))
+    (t/ok (string/has-suffix? "…" (head :text)))
+    (t/ok (< (length (head :text)) 1000) (string "head window wrote " (length (head :text)) " bytes"))))
 
 (t/run "e2e-repl")
