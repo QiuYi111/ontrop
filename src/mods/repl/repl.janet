@@ -43,6 +43,24 @@
       (and (nil? arg1) (truthy? (string/find (string "|" base "|") "|python|python3|node|janet|")))
       (and (= base "git") (or (= arg1 "commit") (truthy? (string/find " -i" cmd)) (truthy? (string/find " -p" cmd))))))
 
+(defn kill-child-tree
+  "Kill `proc` and its descendants. `os/proc-kill` signals only the direct
+  child (usually /bin/sh), so the real work survives as an orphan otherwise."
+  [proc]
+  (def pid (proc :pid))
+  (when pid
+    (protect (os/execute ["/bin/sh" "-c"
+                          (string "pkill -9 -P " pid " 2>/dev/null; "
+                                  "kill -9 " pid " 2>/dev/null")]
+                         :p)))
+  (protect (os/proc-kill proc true)))
+
+(defn quit-command?
+  "True when the keys typed while a shell command ran spell a quit command."
+  [keys]
+  (def txt (string/trim (apply string (filter |(string? $) keys))))
+  (truthy? (some |(= txt $) @["/quit" "/q" "/exit" "bye" "exit"])))
+
 (defn run-repl [c o]
   (when (and (driver/tty?)
              (not (o :no-setup))
@@ -168,6 +186,71 @@
   (put st :tty? tty?)
   (var inp nil)
 
+  (def- max-shell-output (* 2 1024 1024))
+
+  (defn- run-shell-stream
+    "Run `sh-cmd` while still serving the keyboard.
+
+    `shell-run` used to block the read loop inside one `ev/read` of up to 120s,
+    so Ctrl+C and `/quit` typed during the command sat unread in the pty buffer
+    and the process looked hung until the command finished. Here the pipe is
+    read in short slices and the key channel is polled between them:
+
+    - Ctrl+C kills the whole child tree and returns `:cancelled`.
+    - A quit command kills it too and returns `:quit` so the REPL can exit.
+    - Any other key is replayed after the command, so type-ahead still works.
+    "
+    [ch c sh-cmd]
+    (def r (protect (os/spawn ["/bin/sh" "-c" sh-cmd] :p {:out :pipe :err :out})))
+    (unless (r 0)
+      (break {:code 1 :out (string "spawn failed: " (r 1)) :cancelled false :quit false}))
+    (def proc (r 1))
+    (def procs (u/get-in c [:state :active-procs]))
+    (when procs (put procs proc true))
+    (def out @"")
+    (var cancelled false)
+    (var quit? false)
+    (def pending @[])
+    (def slice 0.05)
+    (var running true)
+    (while running
+      # 1. Drain whatever the child has produced so far.
+      (var more true)
+      (while more
+        (def read (protect (ev/read (proc :out) 4096 nil 0.001)))
+        (cond
+          (not (read 0)) (set more false)                 # timed out: no data
+          (nil? (read 1)) (set more false)                # EOF: child is done
+          (when (< (length out) max-shell-output)
+            (buffer/push-string out (read 1)))))
+      # 2. Serve at most one key, waiting one slice for it.
+      (def timer (ev/chan 1))
+      (ev/go (fn [] (ev/sleep slice) (protect (ev/give timer :tick))))
+      (def sel (ev/select ch timer))
+      (when (and (tuple? sel) (= :take (sel 0)) (= ch (sel 1)))
+        (def key (sel 2))
+        (cond
+          (= key :ctrl-c) (do (kill-child-tree proc) (set cancelled true) (set running false))
+          (or (= key :eof) (nil? key)) (do (kill-child-tree proc) (set cancelled true) (set running false))
+          (do (array/push pending key)
+              (when (quit-command? pending)
+                (kill-child-tree proc) (set quit? true) (set running false))))))
+    # Flush what is left, then reap.
+    (var more true)
+    (while more
+      (def read (protect (ev/read (proc :out) 4096 nil 0.2)))
+      (cond
+        (not (read 0)) (set more false)
+        (nil? (read 1)) (set more false)
+        (when (< (length out) max-shell-output) (buffer/push-string out (read 1)))))
+    (def code (protect (os/proc-wait proc)))
+    (when procs (put procs proc nil))
+    (each k pending (protect (ev/give ch k)))
+    {:code (if (code 0) (code 1) 137)
+     :out (string out)
+     :cancelled cancelled
+     :quit quit?})
+
   (defn shell-run [cmd &opt opts]
     (editor/erase! ed*)
     (def cwd (or (u/get-in c [:config :cwd]) (os/cwd)))
@@ -189,14 +272,10 @@
           (driver/ensure-width)
           (set inp (driver/start-input ch))))
       (do
-        (def p (os/spawn ["/bin/sh" "-c" sh-cmd] :p {:out :pipe :err :out}))
-        (def out @"")
-        (while true
-          (def chunk (protect (ev/read (p :out) 4096 nil 120)))
-          (if (or (not (chunk 0)) (nil? (chunk 1))) (break)
-            (buffer/push-string out (chunk 1))))
-        (set code (os/proc-wait p))
-        (set text (string out))
+        (def run (run-shell-stream ch c sh-cmd))
+        (set code (run :code))
+        (set text (run :out))
+        (when (run :quit) (put st :quit true))
         (put (c :state) :last-shell text)
         (when (> (length text) 0)
           (theme/write (string (theme/dim text)))

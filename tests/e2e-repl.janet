@@ -448,4 +448,98 @@
     (t/eq 0 orphans "the tool's grandchildren must not survive the quit")
     (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
 
+(t/test "shell command yields to Ctrl+C, /quit and type-ahead (--shell and !)"
+  (fn []
+    (def tmp (string "/tmp/ontrop-shellint-e2e-" (os/time) "-" (math/floor (* 100000 (math/random)))))
+    (u/ensure-dir tmp)
+    (u/ensure-dir (string tmp "/mods"))
+    (u/ensure-dir (string tmp "/sessions"))
+    (def bin (if (os/stat "./build/ontrop" :mode)
+               "./build/ontrop --provider mock --no-setup --safe"
+               ".build/janet-1.43.1/build/janet src/main.janet --provider mock --no-setup --safe"))
+    (def py
+      (string
+       "import os, pty, select, subprocess, sys, time, fcntl, termios, struct\n"
+       "master, slave = pty.openpty()\n"
+       "fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 110, 0, 0))\n"
+       "env = dict(os.environ); env['HOME'] = " (string/format "%q" tmp) "; env['ONTROP_NO_SETUP'] = '1'\n"
+       "out = bytearray()\n"
+       "def drain(d):\n"
+       "    end = time.time() + d\n"
+       "    while time.time() < end:\n"
+       "        r, _, _ = select.select([master], [], [], 0.02)\n"
+       "        if master in r:\n"
+       "            try: c = os.read(master, 65536)\n"
+       "            except OSError: return\n"
+       "            if not c: return\n"
+       "            out.extend(c)\n"
+       "def run(mode, keys, wait):\n"
+       "    global master, slave\n"
+       "    master, slave = pty.openpty()\n"
+       "    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 110, 0, 0))\n"
+       "    args = ['/bin/sh', '-c', " (string/format "%q" bin) " + (' --shell' if mode else '')]\n"
+       "    p = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=slave,\n"
+       "                         env=env, cwd=" (string/format "%q" (os/cwd)) ", close_fds=True)\n"
+       "    os.close(slave); drain(1.5)\n"
+       "    for k in keys:\n"
+       "        os.write(master, k); drain(wait)\n"
+       "    t0 = time.time()\n"
+       "    if p.poll() is None:\n"
+       "        try: os.write(master, b'/quit\\r')\n"
+       "        except OSError: pass\n"
+       "    while p.poll() is None and time.time() - t0 < 8: drain(0.05)\n"
+       "    el = time.time() - t0\n"
+       "    hung = p.poll() is None\n"
+       "    if hung: p.kill()\n"
+       "    drain(0.2); os.close(master)\n"
+       "    return el, hung\n"
+       "el1, h1 = run(False, [b'! sleep 120\\r'], 0.6)          # /quit during '!'\n"
+       "el2, h2 = run(False, [b'! sleep 120\\r', b'\\x03'], 0.6)  # Ctrl+C during '!'\n"
+       "el3, h3 = run(True, [b'sleep 120\\r', b'\\x03'], 0.6)    # Ctrl+C in --shell\n"
+       "print('QUIT_SHELL %.2f %s' % (el1, h1))\n"
+       "print('CTRLC_BANG %.2f %s' % (el2, h2))\n"
+       "print('CTRLC_ESHELL %.2f %s' % (el3, h3))\n"
+       "# Count only descendants of this python: a global pgrep would also\n"
+       "# catch leftovers from the earlier quit test, making this flaky.\n"
+       "def living(root):\n"
+       "    seen, todo = set(), [root]\n"
+       "    while todo:\n"
+       "        cur = todo.pop()\n"
+       "        kids = subprocess.run(['/bin/sh','-c','pgrep -P %d' % cur],\n"
+       "                              capture_output=True, text=True).stdout.split()\n"
+       "        for k in kids:\n"
+       "            k = int(k)\n"
+       "            if k not in seen:\n"
+       "                seen.add(k); todo.append(k)\n"
+       "    return seen\n"
+       "time.sleep(0.3)\n"
+       "print('LEFTOVER', len(living(os.getpid())))\n"
+       "sys.exit(0)\n"))
+    (def py-path (string tmp "/shellint.py"))
+    (u/write-file py-path py)
+    (def proc (os/spawn ["python3" py-path] :p {:out :pipe :err :out}))
+    (def buf @"")
+    (while true
+      (def chunk (protect (ev/read (proc :out) 4096 nil 60)))
+      (if (or (not (chunk 0)) (nil? (chunk 1))) (break)
+        (buffer/push-string buf (chunk 1))))
+    (os/proc-wait proc)
+    (def out (string buf))
+    (defn field [tag]
+      (def m (string/find (string tag " ") out))
+      (if m (first (u/lines (string/slice out (+ m (length tag) 1)))) ""))
+    # Each case must exit quickly and not hang.
+    (each [tag label] [["QUIT_SHELL" "/quit during '!'"]
+                       ["CTRLC_BANG" "Ctrl+C during '!'"]
+                       ["CTRLC_ESHELL" "Ctrl+C during --shell command"]]
+      (t/ok (string/find tag out) (string label ": case did not run"))
+      (t/ok (nil? (string/find "True" (field tag))) (string label ": hung instead of exiting")))
+    (def d1 (field "QUIT_SHELL")) (def d2 (field "CTRLC_BANG")) (def d3 (field "CTRLC_ESHELL"))
+    (defn num [s] (or (scan-number (first (string/split " " (string/trim s)))) 99))
+    (t/ok (< (num d1) 5) (string "/quit during '!' took " d1))
+    (t/ok (< (num d2) 5) (string "Ctrl+C during '!' took " d2))
+    (t/ok (< (num d3) 5) (string "Ctrl+C in --shell took " d3))
+    (t/eq "0" (field "LEFTOVER") "no tool child may survive")
+    (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
+
 (t/run "e2e-repl")
