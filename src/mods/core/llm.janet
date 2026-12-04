@@ -6,12 +6,6 @@
 
 (setdyn :ontrop/ns "llm")
 
-(def status-sentinel "__ONTROP_HTTP_STATUS__:")
-
-(defn- tmp-name [tag]
-  (string "/tmp/ontrop-" tag "-" (os/time) "-"
-          (math/floor (* 1000000 (math/random)))))
-
 (defn- cfg-svc [ctx]
   {:effective-max-tokens (fn [cfg] (config/effective-max-tokens cfg ctx))
    :effective-context-budget (fn [cfg] (config/effective-context-budget cfg ctx))
@@ -38,104 +32,43 @@
       (array/push (st :data) (string/trim (string/slice line 5)))
       nil)))
 
-(defn- pump-lines [pipe on-line]
-  (var acc @"")
-  (var more true)
-  (var http-status nil)
-  (defn handle-line [raw-line]
-    (def line (if (string/has-suffix? "\r" raw-line)
-                (string/slice raw-line 0 (dec (length raw-line)))
-                raw-line))
-    (if (string/has-prefix? status-sentinel line)
-      (set http-status (scan-number (string/trim (string/slice line (length status-sentinel)))))
-      (on-line line)))
-  (while more
-    (def chunk (ev/read pipe 65536))
-    (if (nil? chunk)
-      (set more false)
-      (do
-        (buffer/push-string acc chunk)
-        (var scanning true)
-        (while scanning
-          (def s (string acc))
-          (def nl (string/find "\n" s))
-          (if (nil? nl)
-            (set scanning false)
-            (do
-              (def line (string/slice s 0 nl))
-              (def rest (string/slice s (inc nl)))
-              (buffer/clear acc)
-              (buffer/push-string acc rest)
-              (handle-line line)))))))
-  (def s (string acc))
-  (when (> (length s) 0) (handle-line s))
-  http-status)
-
-(defn- write-curl-config [hdr-file headers]
-  (def buf (buffer/new 256))
-  (buffer/push-string buf "header = \"Accept: text/event-stream\"\n")
-  (buffer/push-string buf "header = \"Content-Type: application/json\"\n")
-  (eachp [k v] headers
-    (def clean-v (string/replace-all "\"" "\\\"" (string v)))
-    (buffer/push-string buf (string "header = \"" k ": " clean-v "\"\n")))
-  (spit hdr-file (string buf))
-  (protect (os/execute ["/bin/chmod" "600" hdr-file] :p)))
-
-(defn- curl-args [cfg hdr-file body-file url]
-  (def args @["curl" "-sS" "-N" "--max-time" (string (or (cfg :timeout) 300))])
-  (when (cfg :ipv4) (array/push args "-4"))
-  (when (cfg :no-proxy) (array/push args "--noproxy" "*"))
-  (array/concat args @["-X" "POST"
-                       "-K" hdr-file
-                       "--data-binary" (string "@" body-file)
-                       "-w" (string "\n" status-sentinel "%{http_code}\n")
-                       url]))
-
-(defn http-stream-once [ctx cfg {:url url :headers headers :body body} on-line]
-  (unless (u/shell-which "curl")
-    (error "curl is required for network providers; use --provider mock/echo offline"))
-  (def body-file (tmp-name "req"))
-  (def hdr-file (tmp-name "hdr"))
-  (spit body-file body)
-  (protect (os/execute ["/bin/chmod" "600" body-file] :p))
-  (write-curl-config hdr-file headers)
-  (def r (protect
-           (os/spawn (curl-args cfg hdr-file body-file url)
-                     :p {:out :pipe :err :pipe})))
-  (unless (r 0)
-    (protect (os/rm body-file))
-    (protect (os/rm hdr-file))
-    (error (string "cannot start curl: " (r 1))))
-  (def proc (r 1))
-  (def procs (when ctx (u/get-in ctx [:state :active-procs])))
-  (when procs (put procs proc true))
-  (def raw (buffer/new 4096))
-  (def code (protect (pump-lines (proc :out)
-                                 (fn [line]
-                                   (when (< (length raw) 65536)
-                                     (buffer/push-string raw (string line "\n")))
-                                   (on-line line)))))
-  (def errbuf (protect (ev/read (proc :err) 8192)))
-  (def rc (protect (os/proc-wait proc)))
-  (when procs (put procs proc nil))
-  (protect (os/rm body-file))
-  (protect (os/rm hdr-file))
-  (if (not (code 0))
-    (do
-      (protect (os/proc-kill proc true))
-      (error (string "http stream failed: " (code 1))))
-    (do
-      (def errtext (if (and (errbuf 0) (errbuf 1)) (string (errbuf 1)) ""))
-      {:code (if (rc 0) (rc 1) -1)
-       :http-status (code 1)
-       :stderr errtext
-       :body (string raw)})))
-
 (defn- retryable-status? [st]
   (and (number? st) (some |(= st $) @[429 500 502 503 529])))
 
-(defn- retryable-curl? [rc]
+(defn- retryable-code? [rc]
   (and (number? rc) (some |(= rc $) @[7 28 52 56])))
+
+(var *transports* @{})
+(var *aborters* @{})
+
+(defn install-transport!
+  "Register `impl` under `name` (a keyword such as `:curl`)."
+  [name impl]
+  (put *transports* name impl)
+  impl)
+
+(defn install-abort!
+  "Register a `(ctx) -> nil` abort hook for transport `name`."
+  [name f]
+  (put *aborters* name f)
+  f)
+
+(defn transport-for
+  "Resolve a transport by `name`, or nil when the host has not provided one."
+  [name]
+  (or (get *transports* name)
+      (when-let [resolve (dyn :ontrop/transport)]
+        (when (function? resolve) (resolve name)))))
+
+(defn http-stream-once
+  "One HTTP attempt through the transport named by `(cfg :transport)`."
+  [ctx cfg req on-line]
+  (def spec (or (cfg :transport) :curl))
+  (if-let [impl (transport-for spec)]
+    (impl ctx cfg req on-line)
+    (error (string "transport " spec " is not installed;"
+                   " the desktop build installs :curl via mods/core/transport-curl.janet;"
+                   " an embedded host installs its own with llm/install-transport!"))))
 
 (defn- http-error [code body]
   (def parsed (protect (json/decode body)))
@@ -160,7 +93,7 @@
     (def hs (res :http-status))
     (def rc (res :code))
     (def need-retry? (and (< attempt 3)
-                          (or (retryable-status? hs) (retryable-curl? rc))))
+                          (or (retryable-status? hs) (retryable-code? rc))))
     (if need-retry?
       (do
         (def wait-s (math/pow 2 attempt))
@@ -639,9 +572,9 @@
   resp)
 
 (defn- handle-abort [payload next ctx]
-  (when-let [procs (u/get-in ctx [:state :active-procs])]
-    (eachp [proc _] procs
-      (protect (os/proc-kill proc true))))
+
+  (eachp [_name f] *aborters*
+    (protect (f ctx)))
   true)
 
 (defn init! [ctx]

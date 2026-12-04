@@ -118,7 +118,7 @@
   (def backups
     (if (= :directory (os/stat hdir :mode))
       (sort (filter |(and (string/has-prefix? prefix $) (string/has-suffix? ".janet" $))
-                    (os/dir hdir)))
+                    (u/list-dir hdir)))
       @[]))
   (if (empty? backups)
     (do
@@ -136,7 +136,7 @@
   (def d (mods-dir))
   (def out @[])
   (when (= :directory (os/stat d :mode))
-    (each entry (sort (os/dir d))
+    (each entry (sort (u/list-dir d))
       (when (and (string/has-suffix? ".janet" entry)
                  (not (string/has-prefix? "." entry)))
         (def mname (string/slice entry 0 (- (length entry) 6)))

@@ -167,7 +167,7 @@
   (def buf (buffer/new 4096))
   (each ev (sess :events)
     (buffer/push-string buf (string (string/format "%j" ev) "\n")))
-  (spit path (string buf))
+  (u/write-file path (string buf))
   (put sess :file path)
   path)
 
@@ -195,12 +195,12 @@
 (defn list-sessions [&opt dir]
   (def d (or dir (session-dir)))
   (def out @[])
-  (when (os/stat d :mode)
-    (each name (os/dir d)
+  (when (u/stat d :mode)
+    (each name (u/list-dir d)
       (when (string/has-suffix? ".janetl" name)
         (array/push out {:name name
                          :path (string d "/" name)
-                         :mtime (or (os/stat (string d "/" name) :modified) 0)}))))
+                         :mtime (or (u/stat (string d "/" name) :modified) 0)}))))
   (sort out (fn [a b]
               (def ma (a :mtime))
               (def mb (b :mtime))
@@ -213,7 +213,7 @@
 (defn resolve-session [spec]
   (def p (and spec (not= spec "latest") (u/expand-home (string spec))))
   (cond
-    (and p (os/stat p :mode)) p
+    (and p (u/stat p :mode)) p
     (or (nil? spec) (= spec "latest")) (latest-session)
     :else
     (do
@@ -247,7 +247,7 @@
    :turns (length (filter |(and (= :assistant ($ :type)) (not (empty? (or ($ :content) ""))))
                           (s :events)))
    :preview (u/one-line (or (and first-user (first-user :content)) "") 56)
-   :mtime (or (os/stat path :modified) 0)})
+   :mtime (or (u/stat path :modified) 0)})
 
 (defn usage-totals [sess]
   (def t @{:in 0 :out 0 :turns 0})

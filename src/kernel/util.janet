@@ -1,5 +1,40 @@
 
+(defn fs-prim
+  "Look up an injected filesystem primitive, or nil."
+  [name]
+  (when-let [fs (dyn :ontrop/fs)]
+    (get fs name)))
+
 (defn home [] (or (os/getenv "HOME") "/tmp"))
+
+(defn stat
+  "Filesystem metadata for `path`: :file, :directory or nil.
+  Accepts the same trailing key as `os/stat` (`:mode`, `:size`, `:modified`)."
+  [path &opt key]
+  (if-let [f (fs-prim :stat)]
+    (f path key)
+    (os/stat path (or key :mode))))
+
+(defn cwd []
+  (if-let [f (fs-prim :cwd)]
+    (f)
+    (os/cwd)))
+
+(defn cd
+  "Change the process working directory, or a no-op when the host supplies its
+  own `:cd`. An in-memory or LittleFS host has no meaningful process cwd, so it
+  overrides this instead of the caller branching on the storage layer."
+  [path]
+  (if-let [f (fs-prim :cd)]
+    (f path)
+    (os/cd path)))
+
+(defn list-dir
+  "Directory entry names, unsorted; matches `os/dir`."
+  [path]
+  (if-let [f (fs-prim :list-dir)]
+    (f path)
+    (os/dir path)))
 
 (defn seed-rng!
   "Seed Janet's PRNG once at startup so uid/temp names do not collide."
@@ -14,36 +49,47 @@
 
 (defn ensure-dir [path]
   (def p (expand-home path))
-  (def abs? (string/has-prefix? "/" p))
-  (var acc "")
-  (each part (string/split "/" p)
-    (when (not (empty? part))
-      (set acc (if (empty? acc) part (string acc "/" part)))
-      (def target (if abs? (string "/" acc) acc))
-      (unless (os/stat target :mode) (os/mkdir target))))
-  p)
+  (if-let [f (fs-prim :ensure-dir)]
+    (do (f p) p)
+    (do
+      (def abs? (string/has-prefix? "/" p))
+      (var acc "")
+      (each part (string/split "/" p)
+        (when (not (empty? part))
+          (set acc (if (empty? acc) part (string acc "/" part)))
+          (def target (if abs? (string "/" acc) acc))
+          (unless (os/stat target :mode) (os/mkdir target))))
+      p)))
 
 (defn read-file
   "Read a file as a string, or nil when it does not exist."
   [path]
   (def path (expand-home path))
-  (if (os/stat path :mode) (string (slurp path)) nil))
+  (if-let [f (fs-prim :read-file)]
+    (f path)
+    (if (os/stat path :mode) (string (slurp path)) nil)))
 
 (defn write-file [path content]
   (def path (expand-home path))
-  (def dir (string/split "/" path))
-  (when (> (length dir) 1)
-    (ensure-dir (string/join (slice dir 0 (dec (length dir))) "/")))
-  (spit path content)
-  path)
+  (if-let [f (fs-prim :write-file)]
+    (do (f path content) path)
+    (do
+      (def dir (string/split "/" path))
+      (when (> (length dir) 1)
+        (ensure-dir (string/join (slice dir 0 (dec (length dir))) "/")))
+      (spit path content)
+      path)))
 
 (defn append-file [path content]
   (def path (expand-home path))
-  (def f (file/open path :a))
-  (unless f (error (string "cannot open " path " for append")))
-  (file/write f content)
-  (file/close f)
-  path)
+  (if-let [f (fs-prim :append-file)]
+    (do (f path content) path)
+    (do
+      (def f (file/open path :a))
+      (unless f (error (string "cannot open " path " for append")))
+      (file/write f content)
+      (file/close f)
+      path)))
 
 (defn now []
   (os/time))
@@ -164,21 +210,47 @@
 
 (var *which-cache* @{})
 
-(defn shell-which [name]
-  (if (get *which-cache* name)
-    (get *which-cache* name)
-    (do
-      (def p (protect (os/spawn ["/bin/sh" "-c" (string "command -v " name " 2>/dev/null")] :p {:out :pipe})))
-      (def found
-        (if (p 0)
-          (do
-            (def out (protect (ev/read ((p 1) :out) 4096)))
-            (protect (os/proc-wait (p 1)))
-            (def v (if (and (out 0) (out 1)) (string/trim (string (out 1))) ""))
-            (if (empty? v) nil v))
-          nil))
-      (when found (put *which-cache* name found))
-      found)))
+(var *shell-which-host* nil)
+
+(defn shell-which
+  "Resolve an external binary name to its path, or nil.
+
+  The POSIX resolver is installed by the host entry point
+  (`kernel/host-posix.janet` -> `install-shell-which!`), so this file compiles
+  unchanged on a target without subprocesses. With no host resolver installed,
+  every caller falls back to its pure-Janet path: `tools/grep` drops to
+  `grep-scan`, `tools/glob` is already pure Janet, and `llm` reports that no
+  HTTP client is available."
+  [name]
+  (cond
+    *shell-which-host* (*shell-which-host* name)
+    (dyn :ontrop/shell-which) (let [o (dyn :ontrop/shell-which)]
+                               (if (function? o) (o name) nil))))
+
+(var *grep-host* nil)
+
+(defn grep-host
+  "Return the host's external-search implementation, or nil.
+
+  The implementation is `(opts) -> {:ok bool :tool :rg|:grep :out str :err str}`.
+  `tools/grep` calls it only when it is installed and only for non-PEG searches;
+  with nil it uses its pure-Janet `grep-scan`. That split is what lets
+  `mods/core/tools.janet` compile without `os/spawn`."
+  []
+  *grep-host*)
+
+(defn install-grep-host!
+  "Attach `f` as the external-search implementation. Pass nil to detach."
+  [f]
+  (set *grep-host* f)
+  true)
+
+(defn install-shell-which!
+  "Attach `f` as the host binary resolver. `f` must be a `name -> path|nil`
+  function; pass nil to detach and restore the pure-Janet fallback path."
+  [f]
+  (set *shell-which-host* f)
+  true)
 
 (defn file-size [path]
   (def st (os/stat path :size))

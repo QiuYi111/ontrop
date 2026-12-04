@@ -11,6 +11,11 @@
 (task "build" "Build single-file ontrop binary"
   (shell "sh tools/build.sh"))
 
+(task "image-embedded" "Export the embedded image (no REPL, no frontends, no subprocess tools)"
+  (shell "ONTROP_TARGET=embedded python3 tools/embed.py")
+  (shell ".build/janet-1.43.1/build/janet tools/make-embedded-image.janet")
+  (shell "python3 tools/embed.py"))
+
 (task "test" "Run the E2E test suite"
   (shell ".build/janet-1.43.1/build/janet tests/run.janet"))
 

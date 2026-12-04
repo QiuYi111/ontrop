@@ -96,7 +96,12 @@
     (do
       (def root (dev-root))
       (unless root (error "ontrop source tree not available"))
-      (def text (u/read-file (string root "/" rel)))
+      (def full (string root "/" rel))
+      # The source tree is a build-time artifact, not host storage. Read it with
+      # plain `slurp` so an injected `(dyn :ontrop/fs)` (an MCU's LittleFS, an
+      # in-memory test tree) cannot shadow it. The walkers above already use
+      # `os/dir`/`os/stat` for the same reason; this keeps the pair consistent.
+      (def text (if (os/stat full :mode) (string (slurp full)) nil))
       (unless text (error (not-found-msg rel)))
       (string text))))
 

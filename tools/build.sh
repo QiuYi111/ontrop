@@ -65,8 +65,13 @@ $STRIP_CMD build/ontrop 2>/dev/null || true
 
 SIZE=$(wc -c < build/ontrop | tr -d ' ')
 printf 'built %s (%s bytes)\n' "build/ontrop" "$SIZE"
-if [ "$SIZE" -ge 1048576 ]; then
-  printf 'error: binary size %s exceeds 1 MB (1048576 bytes)\n' "$SIZE" >&2
+# The desktop release limit. Embedded targets override this (they link a
+# different libjanet and drop the terminal frontends), so the number lives in
+# one variable instead of three copies of the same literal.
+SIZE_LIMIT=${ONTROP_SIZE_LIMIT:-1048576}
+if [ "$SIZE" -ge "$SIZE_LIMIT" ]; then
+  printf 'error: binary size %s exceeds limit %s bytes (ONTROP_SIZE_LIMIT)\n' \
+    "$SIZE" "$SIZE_LIMIT" >&2
   exit 1
 fi
 

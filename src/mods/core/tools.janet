@@ -16,7 +16,7 @@
 (def max-output 40000)
 (def max-read-bytes (* 10 1024 1024))
 
-(defn- base-dir [ctx]
+(defn base-dir [ctx]
   (or (u/get-in ctx [:config :cwd]) (os/cwd)))
 
 (defn resolve-path [ctx path]
@@ -25,10 +25,10 @@
     p
     (string (base-dir ctx) "/" p)))
 
-(defn- err [msg]
+(defn err [msg]
   {:content (string msg) :is-error true})
 
-(defn- clip [s]
+(defn clip-output [s]
   (u/truncate s max-output "tool output truncated"))
 
 (defn- binary-content? [s]
@@ -58,25 +58,25 @@
         (buffer/push-string
          buf
          (string/format "%6d| %s\n" (inc i) (u/one-line line max-line-width))))
-      (clip (string buf)))))
+      (clip-output (string buf)))))
 
 (defn read-fn [args ctx]
   (def path (resolve-path ctx (args :path)))
-  (def st (os/stat path :mode))
+  (def st (u/stat path :mode))
   (cond
     (nil? st) (err (string "no such file: " path))
     (= :directory st)
     (do
-      (def entries (sort (os/dir path)))
+      (def entries (sort (u/list-dir path)))
       (def buf (buffer/new 1024))
       (buffer/push-string buf (string "directory " path "\n"))
       (each e entries
         (def p (string path "/" e))
-        (def s (os/stat p :mode))
+        (def s (u/stat p :mode))
         (buffer/push-string buf (string (if (= :directory s) "d " "  ") e "\n")))
-      (clip (string buf)))
+      (clip-output (string buf)))
     (do
-      (def sz (or (os/stat path :size) 0))
+      (def sz (or (u/stat path :size) 0))
       (when (and (> sz max-read-bytes) (nil? (args :offset)) (nil? (args :limit)))
         (break (err (string "file too large (" (u/format-bytes sz) "); pass :offset and :limit"))))
       (def f (file/open path :rb))
@@ -155,58 +155,16 @@
     (= (or (args :mode) "exact") "peg") (edit-peg path content old new)
     :else (edit-exact path content old new (args :all))))
 
-(defn- read-until-eof [pipe deadline]
-  (def out (buffer/new 4096))
-  (var timed-out false)
-  (var running true)
-  (while running
-    (def remaining (max 0.001 (- deadline (os/time))))
-    (def r (protect (ev/read pipe 8192 nil remaining)))
-    (cond
-      (not (r 0)) (do (set timed-out true) (set running false))
-      (nil? (r 1)) (set running false)
-      (when (< (length out) (* max-output 2))
-        (buffer/push-string out (r 1)))))
-  [(string out) timed-out])
-
-(defn bash-fn [args ctx]
-  (def cmd (args :command))
-  (if (or (nil? cmd) (empty? cmd))
-    (err "bash needs :command")
-    (do
-      (def cwd (if (args :cwd) (resolve-path ctx (args :cwd)) (base-dir ctx)))
-      (def timeout (or (args :timeout) 120))
-      (def full (string "cd " (u/sh-quote cwd) " && " cmd))
-      (def p (protect (os/spawn ["/bin/sh" "-c" full] :p {:out :pipe :err :out})))
-      (if (not (p 0))
-        (err (string "spawn failed: " (p 1)))
-        (do
-          (def proc (p 1))
-          (def procs (u/get-in ctx [:state :active-procs]))
-          (when procs (put procs proc true))
-          (def deadline (+ (os/time) timeout))
-          (def [output timed-out] (read-until-eof (proc :out) deadline))
-          (when timed-out (protect (os/proc-kill proc true)))
-          (def code (protect (os/proc-wait proc)))
-          (when procs (put procs proc nil))
-          (def text
-            (string (if timed-out "timed out\n" "")
-                    "exit: " (if (code 0) (code 1) "?") "\n"
-                    (clip output)))
-          (if timed-out
-            (merge (err text) {:timeout true})
-            text))))))
-
 (defn- walk-files [path depth acc]
   (if (> depth 16)
     acc
     (do
-      (def st (os/stat path :mode))
+      (def st (u/stat path :mode))
       (cond
         (nil? st) acc
         (= :file st) (do (array/push acc path) acc)
         (do
-          (each name (sort (os/dir path))
+          (each name (sort (u/list-dir path))
             (unless (or (= "." name) (= ".." name)
                         (= ".git" name) (= "node_modules" name)
                         (= "target" name) (= ".ontrop" name)
@@ -225,7 +183,7 @@
   (def buf (buffer/new 2048))
   (var hits 0)
   (each f files
-    (when (and (< hits max-hits) (<= (or (os/stat f :size) 0) (* 2 1024 1024)))
+    (when (and (< hits max-hits) (<= (or (u/stat f :size) 0) (* 2 1024 1024)))
       (def text (u/read-file f))
       (when (and text (not (binary-content? text)))
         (var ln 0)
@@ -249,39 +207,24 @@
       (def literal? (= mode "literal"))
       (def ic? (if (args :ignore-case) true false))
       (cond
-        (and (not use-peg?) (u/shell-which "rg"))
-        (do
-          (def rg-args @["rg" "--no-heading" "--line-number" "--color" "never"
-                         "--max-count" (string max-hits)])
-          (when literal? (array/push rg-args "-F"))
-          (when ic? (array/push rg-args "-i"))
-          (when-let [g (args :glob)] (array/push rg-args "-g" (string g)))
-          (array/push rg-args "--" pat target)
-          (def p (protect (os/spawn rg-args :p {:out :pipe :err :out})))
-          (if (not (p 0))
-            (err (string "rg failed: " (p 1)))
-            (do
-              (def [out _] (read-until-eof ((p 1) :out) (+ (os/time) 30)))
-              (os/proc-wait (p 1))
-              (if (empty? (string/trim out))
-                (string "no matches for " pat " in " target)
-                (clip out)))))
 
-        (and (= mode "regex") (u/shell-which "grep"))
+        (and (not use-peg?) (u/grep-host))
         (do
-          (def g-args @["grep" "-rnE" "--exclude-dir=.git" "--exclude-dir=build"
-                        "--exclude-dir=.build" "--exclude-dir=node_modules"])
-          (when ic? (array/push g-args "-i"))
-          (array/push g-args "--" pat target)
-          (def p (protect (os/spawn g-args :p {:out :pipe :err :out})))
-          (if (not (p 0))
-            (err (string "grep failed: " (p 1)))
-            (do
-              (def [out _] (read-until-eof ((p 1) :out) (+ (os/time) 30)))
-              (os/proc-wait (p 1))
-              (if (empty? (string/trim out))
-                (string "no matches for " pat " in " target)
-                (clip (string/join (slice (u/lines out) 0 (min max-hits (length (u/lines out)))) "\n"))))))
+          (def run (u/grep-host))
+          (def r (run {:pattern pat :target target :mode mode
+                       :literal literal? :ignore-case ic?
+                       :glob (args :glob) :max max-hits
+                       :timeout 30}))
+          (if (not (r :ok))
+            (err (string (or (r :tool) "grep") " failed: " (or (r :err) "")))
+            (if (empty? (string/trim (or (r :out) "")))
+              (string "no matches for " pat " in " target)
+              (clip-output
+               (if (= :grep (:tool r))
+                 (string/join (slice (u/lines (r :out)) 0
+                                     (min max-hits (length (u/lines (r :out)))))
+                              "\n")
+                 (r :out))))))
 
         :else
         (do
@@ -293,11 +236,11 @@
             (err (string "bad PEG pattern: " (compiled 1)))
             (do
               (def matcher (if use-peg? (compiled 1) nil))
-              (def files (if (= :file (os/stat target :mode)) @[target] (walk-files target 0 @[])))
+              (def files (if (= :file (u/stat target :mode)) @[target] (walk-files target 0 @[])))
               (def [text hits] (grep-scan files matcher use-peg? pat max-hits ic?))
               (if (= hits 0)
                 (string "no matches for " (if use-peg? "PEG " "") pat " in " target)
-                (clip text)))))))))
+                (clip-output text)))))))))
 
 (defn glob-fn [args ctx]
   (def pat (or (args :pattern) ""))
@@ -312,7 +255,7 @@
   (def max-hits (or (args :max) 200))
   (if (empty? hits)
     (string "no files matching " pat " in " target)
-    (clip (string/join (slice hits 0 (min max-hits (length hits))) "\n"))))
+    (clip-output (string/join (slice hits 0 (min max-hits (length hits))) "\n"))))
 
 (defn sandbox-caps
   "Capabilities bound inside `eval`. Dynamically binds ALL mounted tools (routing
@@ -367,10 +310,12 @@
                      (if (or (table? x) (struct? x))
                        (call-tool "edit" x)
                        (call-tool "edit" {:path x :old old :new new :all all}))))
-  (put caps "bash" (fn [x &opt timeout]
-                     (if (or (table? x) (struct? x))
-                       (call-tool "bash" x)
-                       (call-tool "bash" {:command x :timeout timeout}))))
+
+  (when (core/reg/get ctx :tools "bash")
+    (put caps "bash" (fn [x &opt timeout]
+                       (if (or (table? x) (struct? x))
+                         (call-tool "bash" x)
+                         (call-tool "bash" {:command x :timeout timeout})))))
   (put caps "grep" (fn [x &opt path mode]
                      (if (or (table? x) (struct? x))
                        (call-tool "grep" x)
@@ -418,14 +363,6 @@
                               :mode {:type "string" :enum @["exact" "peg"]}}
                  :required @["path" "old" "new"]}
     :fn edit-fn}
-   {:name "bash"
-    :description "Run a shell command in the workspace (builds, tests, git, external CLIs). Prefer read, grep, glob, or source over bash for ls/cat/sed/grep."
-    :parameters {:type "object"
-                 :properties {:command {:type "string"}
-                              :cwd {:type "string"}
-                              :timeout {:type "integer"}}
-                 :required @["command"]}
-    :fn bash-fn}
    {:name "grep"
     :description "Search files for a regex (default), literal string, or Janet PEG pattern."
     :parameters {:type "object"

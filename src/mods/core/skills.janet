@@ -71,7 +71,7 @@
   (var steps 0)
   (while (and cur (not (empty? cur)) (< steps 64))
     (array/push chain cur)
-    (when (os/stat (string cur "/.git") :mode)
+    (when (u/stat (string cur "/.git") :mode)
       (set root-idx (dec (length chain)))
       (break))
     (def p (parent-dir cur))
@@ -92,12 +92,12 @@
 
 (defn- scan-fs-dir [root scope by-name]
   (def ar (u/expand-home root))
-  (when (= :directory (os/stat ar :mode))
-    (each entry (sort (os/dir ar))
+  (when (= :directory (u/stat ar :mode))
+    (each entry (sort (u/list-dir ar))
       (def sdir (string ar "/" entry))
       (def smd (string sdir "/SKILL.md"))
-      (when (and (= :directory (os/stat sdir :mode))
-                 (= :file (os/stat smd :mode)))
+      (when (and (= :directory (u/stat sdir :mode))
+                 (= :file (u/stat smd :mode)))
         (when-let [txt (u/read-file smd)]
           (def parsed (parse-skill-md txt))
           (def meta (parsed :meta))
@@ -109,9 +109,9 @@
               (and pspec (not (empty? pspec)))
               (let [ep (u/expand-home pspec)]
                 (let [rp (if (string/has-prefix? "/" ep) ep (string sdir "/" ep))]
-                  (when (= :file (os/stat rp :mode)) rp)))
-              (= :file (os/stat (string sdir "/mod.janet") :mode)) (string sdir "/mod.janet")
-              (= :file (os/stat (string sdir "/plugin.janet") :mode)) (string sdir "/plugin.janet")
+                  (when (= :file (u/stat rp :mode)) rp)))
+              (= :file (u/stat (string sdir "/mod.janet") :mode)) (string sdir "/mod.janet")
+              (= :file (u/stat (string sdir "/plugin.janet") :mode)) (string sdir "/plugin.janet")
               nil))
           (put-skill! by-name
                       @{:name name
@@ -176,11 +176,11 @@
   (some |(when (= ($ :name) target) $) (discover ctx)))
 
 (defn- walk-companion [dir rel out]
-  (when (= :directory (os/stat dir :mode))
-    (each entry (sort (os/dir dir))
+  (when (= :directory (u/stat dir :mode))
+    (each entry (sort (u/list-dir dir))
       (def full (string dir "/" entry))
       (def r (if (empty? rel) entry (string rel "/" entry)))
-      (def mode (os/stat full :mode))
+      (def mode (u/stat full :mode))
       (cond
         (= :directory mode) (walk-companion full r out)
         (= :file mode) (array/push out full))))

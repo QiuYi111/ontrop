@@ -166,7 +166,7 @@
 (defn save-file [cfg &opt path]
   (def p (or path (config-path)))
   (u/write-file p (string (string/format "%j" cfg) "\n"))
-  (protect (os/execute ["/bin/chmod" "600" p] :p))
+  (when-let [chmod (dyn :ontrop/chmod)] (chmod p))
   p)
 
 (defn init! [ctx]

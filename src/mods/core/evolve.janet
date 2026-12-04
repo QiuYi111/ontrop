@@ -67,6 +67,20 @@
               {:content "context-ok"}]
     :expect {:final-contains "context-ok"}}])
 
+(defn- rm-rf
+  [path]
+  (def mode (os/stat path :mode))
+  (cond
+    (= :file mode) (protect (os/rm path))
+    (= :directory mode)
+    (do
+      (each entry (os/dir path)
+        (unless (or (= "." entry) (= ".." entry))
+          (rm-rf (string path "/" entry))))
+      (protect (os/rm path)))
+    nil)
+  nil)
+
 (defn- new-workspace [name]
   (def ws (string "/tmp/ontrop-eval-" (string/replace-all "/" "-" (string name))
                   "-" (os/time) "-" (math/floor (* 1000000 (math/random)))))
@@ -115,7 +129,7 @@
   (when (and (exp :tool-error) (not tool-error)) (array/push reasons "expected tool error"))
   (when (and (exp :tool-ok) tool-error) (array/push reasons "unexpected tool error"))
   (when (and (sc :check) (not ((sc :check) ws))) (array/push reasons "workspace check failed"))
-  (protect (os/execute ["/bin/rm" "-rf" ws] :p))
+  (rm-rf ws)
   {:name (sc :name) :ok (empty? reasons) :reasons reasons})
 
 (defn evaluate [base-ctx]
@@ -149,7 +163,7 @@
     (do
       (def target (args :target))
       (def cur-path (mods/mod-path mname))
-      (var base (if (= :file (os/stat cur-path :mode))
+      (var base (if (= :file (u/stat cur-path :mode))
                   (u/read-file cur-path)
                   (sources/read target)))
       (if-let [edits (args :edits)]

@@ -102,7 +102,7 @@
   (def d (or dir (default-dir)))
   (if (os/stat d :mode)
     (map (fn [n] {:name n :path (string d "/" n) :size (u/file-size (string d "/" n))})
-         (sort (filter |(string/has-suffix? ".jimage" $) (os/dir d))))
+         (sort (filter |(string/has-suffix? ".jimage" $) (u/list-dir d))))
     @[]))
 
 (defn describe [path]

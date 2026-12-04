@@ -28,7 +28,7 @@
   (var steps 0)
   (while (and cur (not (empty? cur)) (< steps 64))
     (array/push chain cur)
-    (when (os/stat (string cur "/.git") :mode)
+    (when (u/stat (string cur "/.git") :mode)
       (set root-idx (dec (length chain)))
       (break))
     (def p (parent-dir cur))
@@ -48,7 +48,7 @@
 (defn- expand-file [path seen depth]
   (when (> depth max-depth) (break nil))
   (when (get seen path) (break nil))
-  (when (not= :file (os/stat path :mode)) (break nil))
+  (when (not= :file (u/stat path :mode)) (break nil))
   (def txt (u/read-file path))
   (when (or (nil? txt) (empty? (string/trim txt))) (break nil))
   (put seen path true)
@@ -76,7 +76,7 @@
   (defn add! [p scope]
     (when (and p (not (empty? p)))
       (def ap (u/expand-home p))
-      (when (and (not (get seen ap)) (= :file (os/stat ap :mode)))
+      (when (and (not (get seen ap)) (= :file (u/stat ap :mode)))
         (put seen ap true)
         (array/push out {:path ap :scope scope}))))
 
@@ -87,7 +87,7 @@
   (each d (dir-chain (os/cwd))
     (def agents (string d "/AGENTS.md"))
     (def claude (string d "/CLAUDE.md"))
-    (if (= :file (os/stat agents :mode))
+    (if (= :file (u/stat agents :mode))
       (add! agents :project)
       (add! claude :project)))
 

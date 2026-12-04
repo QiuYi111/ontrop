@@ -1,7 +1,7 @@
 # ontrop -- Janet-native self-evolving agent
 JANET ?= .build/janet-1.43.1/build/janet
 
-.PHONY: all build test demo run clean install
+.PHONY: all build test demo run clean install image-embedded
 
 all: build
 
@@ -13,6 +13,13 @@ build:
 
 test:
 	$(JANET) tests/run.janet
+
+# The embedded image packs only its own reachable sources, so the shared asset
+# file is regenerated for that target first and restored afterwards.
+image-embedded:
+	ONTROP_TARGET=embedded python3 tools/embed.py
+	$(JANET) tools/make-embedded-image.janet
+	python3 tools/embed.py
 
 demo:
 	$(JANET) examples/effects-demo.janet

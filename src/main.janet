@@ -1,29 +1,21 @@
 
+(import ./kernel/runtime :as rt)
+
 (import ./kernel/util :as u)
-(import ./kernel/paths :as paths)
-(import ./kernel/json :as json)
 (import ./kernel/sources :as sources)
-
-(sources/install-module-loader!)
-
 (import ./kernel/core :as core)
-(import ./kernel/effects :as effects)
+(import ./kernel/host-posix :as host-posix)
 (import ./kernel/env :as env)
-(import ./kernel/snapshot :as snap)
 (import ./kernel/mods :as mods)
-(import ./mods/core/config :as config)
+
+(host-posix/install!)
+
 (import ./mods/core/session :as session)
-(import ./mods/core/sandbox :as sandbox)
 (import ./mods/core/llm :as llm)
-(import ./mods/providers/opencode :as provider-opencode)
-(import ./mods/core/context :as context)
-(import ./mods/core/instructions :as instructions)
-(import ./mods/core/skills :as skills)
+(import ./mods/core/transport-curl :as transport-curl)
 (import ./mods/core/tools :as tools)
-(import ./mods/core/agent-loop :as agent-loop)
-(import ./mods/core/auto-snap :as auto-snap)
+(import ./mods/core/tool-bash :as tool-bash)
 (import ./mods/core/world-snap :as world-snap)
-(import ./mods/core/evolve :as evolve)
 (import ./mods/repl/live :as live)
 (import ./mods/repl/driver :as tui-driver)
 (import ./mods/repl/theme :as tui-theme)
@@ -35,40 +27,13 @@
 (import ./mods/repl/completion :as tui-comp)
 (import ./mods/repl/commands :as commands)
 (import ./mods/repl/repl :as repl)
+(import ./mods/frontends/headless :as fe-headless)
 (import ./mods/frontends/setup :as fe-setup)
 (import ./mods/frontends/print :as fe-print)
 (import ./mods/frontends/cli :as fe-cli)
 (import ./mods/frontends/jsonrpc :as fe-json)
 
-(def VERSION "0.7.3")
-
-(defmacro- register-mods! [& pairs]
-  (def env (curenv))
-  (def forms @['do])
-  (each [mod-name prefix] (partition 2 pairs)
-    (def kv @[])
-    (eachp [k v] env
-      (when (and (symbol? k) (string/has-prefix? prefix (string k)) (table? v) (has-key? v :value))
-        (def sym (symbol (string/slice (string k) (length prefix))))
-        (array/push kv ~(quote ,sym))
-        (array/push kv (if (v :macro) ~@{:macro true :value ,k} k))))
-    (array/push forms ~(sources/register-module! ,mod-name (table ,;kv))))
-  (tuple ;forms))
-
-(defn- register-kernel-modules! []
-  (when (empty? sources/registered-modules)
-    (register-mods!
-      "kernel/core" "core/"
-      "kernel/effects" "effects/"
-      "kernel/util" "u/"
-      "kernel/paths" "paths/"
-      "kernel/json" "json/"
-      "kernel/sources" "sources/"
-      "kernel/env" "env/"
-      "kernel/snapshot" "snap/"
-      "kernel/mods" "mods/"
-      "mods/core/skills" "skills/"))
-  (sources/install-module-loader!))
+(def VERSION rt/VERSION)
 
 (def usage-text
   (string/join
@@ -102,6 +67,7 @@
      "      --shell            start REPL in shell-first (AI Eshell) mode"
      "      --safe             skip ~/.ontrop/init.janet and mods/*.janet (emacs -Q)"
      "      --no-evolve        read-only: disable evolve/rollback tools"
+     "      --profile <name>   headless | print | json | cli | repl"
      "      --no-color"
      "      --no-setup"
      "      --verbose"
@@ -155,6 +121,7 @@
       (= a "--no-setup") (put o :no-setup true)
       (= a "--no-evolve") (put o :no-evolve true)
       (or (= a "--safe") (= a "--no-lineage")) (put o :safe true)
+      (= a "--profile") (put o :profile (keyword (next-arg)))
       (= a "--verbose") (put (o :overrides) :verbose true)
       (= a "--")
       (do (++ i)
@@ -181,45 +148,41 @@
   (unless (array? (parsed 1)) (fail "mock script must be an array of responses"))
   (parsed 1))
 
-(defn profile-modules
-  "Return ordered [scope-name init-fn] pairs for profile:
-   :headless | :cli | :print | :json | :repl"
-  [profile &opt opts]
-  (def o (or opts @{}))
-  (def base
-    @[[:core/config config/init!]
-      [:core/session session/init!]
-      [:core/llm llm/init!]
-      [:provider/opencode provider-opencode/init!]
-      [:core/context context/init!]
-      [:core/instructions instructions/init!]
-      [:core/skills skills/init!]
-      [:core/tools tools/init!]
-      [:core/agent-loop agent-loop/init!]
-      [:core/auto-snap auto-snap/init!]
-      [:core/world-snap world-snap/init!]])
-  (unless (o :no-evolve)
-    (array/push base [:core/evolve evolve/init!]))
+(defn frontend-modules
+  "The desktop half: frontends and terminal modules, chosen by `profile`.
+
+  Kernel capabilities that own processes (`bash`, `world-snap`, `:curl`) are
+  included here rather than in `kernel/runtime.janet`, so an embedded build never
+  compiles them."
+  [profile]
   (case profile
-    :headless base
-    :cli (array/concat base @[[:frontend/setup fe-setup/init!]
-                             [:frontend/cli fe-cli/init!]])
-    :print (array/concat base @[[:frontend/print fe-print/init!]])
-    :json (array/concat base @[[:frontend/jsonrpc fe-json/init!]])
-    :repl (array/concat base
-                        @[[:frontend/setup fe-setup/init!]
-                          [:repl/driver tui-driver/init!]
-                          [:repl/theme tui-theme/init!]
-                          [:repl/picker tui-picker/init!]
-                          [:repl/editor tui-editor/init!]
-                          [:repl/paste tui-paste/init!]
-                          [:repl/prompt-line tui-prompt/init!]
-                          [:repl/markdown tui-md/init!]
-                          [:repl/completion tui-comp/init!]
-                          [:repl/live live/init!]
-                          [:repl/commands commands/init!]
-                          [:repl/repl repl/init!]])
+    :headless @[[:frontend/headless fe-headless/init!]]
+    :cli @[[:frontend/setup fe-setup/init!]
+           [:frontend/cli fe-cli/init!]]
+    :print @[[:frontend/print fe-print/init!]]
+    :json @[[:frontend/jsonrpc fe-json/init!]]
+    :repl @[[:frontend/setup fe-setup/init!]
+            [:repl/driver tui-driver/init!]
+            [:repl/theme tui-theme/init!]
+            [:repl/picker tui-picker/init!]
+            [:repl/editor tui-editor/init!]
+            [:repl/paste tui-paste/init!]
+            [:repl/prompt-line tui-prompt/init!]
+            [:repl/markdown tui-md/init!]
+            [:repl/completion tui-comp/init!]
+            [:repl/live live/init!]
+            [:repl/commands commands/init!]
+            [:repl/repl repl/init!]]
     (error (string "unknown profile: " profile))))
+
+(defn host-modules
+  "Capabilities this desktop binary provides and `kernel/runtime.janet` does not.
+
+  `:core/tools` is wrapped rather than listed twice so the tool table keeps its
+  single owner in `mods/core/tools.janet` and the `bash` tool stays opt-in."
+  []
+  @[[:core/tools (fn [ctx] (tools/init! ctx) (tool-bash/install! ctx))]
+    [:core/world-snap world-snap/init!]])
 
 (defn- resolve-session-file [o]
   (or (o :session)
@@ -230,52 +193,24 @@
         p)))
 
 (defn make-runtime
-  "Build a live Janet ctx, initialize profile scopes, load :config & :session,
-   and boot-load ~/.ontrop/init.janet + ~/.ontrop/mods/*.janet unless :safe."
-  [o]
-  (core/rehydrate-live-fns!)
-  (register-kernel-modules!)
-  (when-let [cfg-path (o :config)]
-    (setdyn :ontrop/config (u/expand-home cfg-path)))
-  (when-let [cwd (u/get-in o [:overrides :cwd])]
-    (os/cd (u/expand-home cwd)))
+  "Desktop runtime: `kernel/runtime.janet` plus this binary's host capabilities.
 
+  Kept at its original call signature and behaviour so every existing caller and
+  test is unaffected."
+  [o]
+  (def o (or o @{}))
   (def profile
     (or (o :profile)
         (if (o :sub) :cli (or (o :mode) :repl))))
-
-  (each sk (core/active-scopes)
-    (core/dispose! sk))
-
-  (def ctx (core/make-ctx))
-  (put ctx :state @{:steer @[] :cancelled false :mock-index 0
-                    :started (os/time) :no-evolve (if (o :no-evolve) true false)
-                    :active-procs @{}
-                    :profile profile})
-
-  (each [sk init-fn] (profile-modules profile o)
-    (core/dispose! sk)
-    (core/scope sk (init-fn ctx)))
-
-  (def cfg (config/resolve (o :overrides)))
+  (def ro (merge o {:profile profile
+                    :pre-modules @[[:core/transport-curl transport-curl/install!]]
+                    :modules (array/concat @[]
+                                           (host-modules)
+                                           (frontend-modules profile))
+                    :session-file (resolve-session-file o)}))
   (when (o :script)
-    (put cfg :mock-script (load-script (o :script))))
-  (put ctx :config cfg)
-
-  (def sess-file (resolve-session-file o))
-  (def sess
-    (if sess-file
-      (if (os/stat sess-file :mode)
-        (session/load-session sess-file)
-        (session/make-session {:file (u/expand-home sess-file)}))
-      (session/make-session {:file (session/default-session-file cfg)})))
-  (when (empty? (sess :events))
-    (session/append! sess :meta {:key :cwd :value (os/cwd)})
-    (session/append! sess :meta {:key :model :value (cfg :model)})
-    (session/save-session sess))
-  (put ctx :session sess)
-
-  (mods/boot-load! ctx {:safe (o :safe)})
+    (put ro :script (load-script (o :script))))
+  (def ctx (rt/make-runtime ro))
   (when (and (= profile :repl) (o :shell))
     (core/dispose! :mod/shell-first)
     (core/scope :mod/shell-first
