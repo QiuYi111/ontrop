@@ -7,3 +7,5 @@ dist/
 launch/
 dist-npm/
 *.cast
+# local working notes (audits, scratch analysis) — not part of the repo
+/docs/hot-reload-audit-*.md

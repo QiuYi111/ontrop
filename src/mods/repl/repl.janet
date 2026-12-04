@@ -209,6 +209,28 @@
     (editor/render! ed*)
     {:code code :out text :cmd cmd})
 
+  (defn abort-inflight!
+    "Cancel the running turn and kill its child processes (`curl`, tools).
+    Exit paths must call this: the REPL loop returns at `:quit`, but
+    `janet_loop` only finishes once every fiber is done, so a turn parked in a
+    blocking `ev/read` on a child's pipe would hold the process for the whole
+    tool timeout (1-2 minutes) after `bye`.
+
+    Only an interactive quit cancels: a piped script (`ontrop < script`) sends
+    its whole stdin at once, so the turn is still running when the last line is
+    read. There the old drain-the-turn behaviour is the intended one."
+    []
+    (put (c :state) :cancelled true)
+    (when (core/handled? c :llm/abort)
+      (protect (core/dispatch c :llm/abort @{})))
+    (when-let [procs (u/get-in c [:state :active-procs])]
+      (eachp [proc _] procs
+        (protect (os/proc-kill proc true))))
+    (put st :busy false)
+    (put st :status nil)
+    (put (c :state) :busy false)
+    true)
+
   (defn start-turn [text]
     (put st :busy true)
     (put st :think-chars 0)
@@ -291,19 +313,19 @@
               (= action :cancel) (do
                                    (if (st :busy)
                                      (do
-                                       (put (c :state) :cancelled true)
-                                       (when (core/handled? c :llm/abort)
-                                         (protect (core/dispatch c :llm/abort @{})))
+                                       (abort-inflight!)
                                        (print-line! (theme/dim "  cancel requested")))
                                      (print-line! (theme/dim "  ^C")))
                                    (editor/render! ed*))
               :else (editor/render! ed*))))))
     ([e f]
      (put st :quit true)
+     (when tty? (protect (abort-inflight!)))
      (driver/restore!)
      (eprint "repl error: " e)
      (each fr (debug/stacktrace f 20) (eprint "  " fr))))
   (put st :quit true)
+  (when tty? (abort-inflight!))
   (put st :handlers nil)
   (editor/save-history! ed* (paths/history))
   (driver/restore!)
