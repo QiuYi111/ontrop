@@ -1,4 +1,3 @@
-# mods/core/config.janet -- layered configuration & extensible :models/specs registry.
 
 (import ../../kernel/util :as u)
 (import ../../kernel/paths :as paths)
@@ -91,7 +90,7 @@
         (when (not (nil? v)) (put out k v)))))
   out)
 
-(core/defun resolve [&opt overrides]
+(defn resolve [&opt overrides]
   (def file (load-file))
   (def env (from-env))
   (def out (merge-config (defaults) file env overrides))
@@ -127,7 +126,7 @@
 (def fallback-spec
   {:context-window 128000 :context-budget 100000 :max-output 32768 :prompt-cache false})
 
-(core/defun model-info
+(defn model-info
   "Look up model capabilities from `:models/specs` registry on `ctx` (or `default-model-specs`)."
   [ctx cfg]
   (def model (string/ascii-lower (or (cfg :model) "")))
@@ -141,16 +140,16 @@
             sorted)
       fallback-spec))
 
-(core/defun effective-max-tokens [cfg &opt ctx]
+(defn effective-max-tokens [cfg &opt ctx]
   (or (cfg :max-tokens) ((model-info ctx cfg) :max-output)))
 
-(core/defun effective-context-budget [cfg &opt ctx]
+(defn effective-context-budget [cfg &opt ctx]
   (or (cfg :context-budget) ((model-info ctx cfg) :context-budget)))
 
 (defn auto-effort [cfg]
-  (when (string/find "deepseek" (string/ascii-lower (or (cfg :model) ""))) :high))
+  (when (string/find "deepseek" (string/ascii-lower (or (cfg :model) ""))) :off))
 
-(core/defun effective-effort [cfg]
+(defn effective-effort [cfg]
   (def e (or (cfg :effort) (auto-effort cfg)))
   (when e
     (def k (if (keyword? e) e (keyword e)))

@@ -1,13 +1,5 @@
-# kernel/core.janet -- 4-primitive live Janet kernel:
-#   1. Dynamic scope / dispose! (non-LIFO token cleanup)
-#   2. Late-bound token-stacked defun / advice! / revert!
-#   3. Effect chains (handle / intercept / dispatch)
-#   4. Generic token-tracked registries (reg/add! / reg/get / reg/list / reg/keys)
 
 (import ./util :as u)
-
-# ---------------------------------------------------------------------------
-# 1. Dynamic scope & non-LIFO cleanup
 
 (def scopes @{})
 
@@ -54,54 +46,112 @@
       (++ i)))
   arr)
 
-# ---------------------------------------------------------------------------
-# 2. Late-bound token-stacked defun / advice! / revert!
-
 (def fns @{})
 
-(defn- rebuild-fn! [entry]
+(def live-fn-set! ontrop/live-fn-set!)
+(def live-fn-intern ontrop/live-fn-intern)
+(def live-fn-get ontrop/live-fn-get)
+(def set-fn-name! ontrop/set-fn-name!)
+(def live-fn-sym ontrop/live-fn-sym)
+
+(defn ensure-fn-entry
+  "Return the registry entry for `sym`, creating it if needed."
+  [sym]
+  (or (get fns sym)
+      (let [e @{:base @[] :advices @[] :impl nil :cell nil}]
+        (put fns sym e)
+        e)))
+
+(defn- collect-advices
+  "Compose the active implementation of `entry` with its advice chain, outermost last."
+  [entry]
   (def base (entry :base))
   (var cur (when (not (empty? base)) ((last base) :fn)))
   (when cur
     (each adv (entry :advices)
       (let [prev cur
             wrap (adv :fn)]
-        (set cur (fn [& args] (wrap prev ;args))))))
-  (put entry :fn cur)
+        (set cur (fn [& args] (apply wrap prev args))))))
   cur)
 
-(defn call
-  "Invoke the current active implementation of late-bound `sym`."
-  [sym args]
-  (def entry (get fns sym))
-  (def f (and entry (entry :fn)))
-  (unless f (error (string "undefined defun: " sym)))
-  (apply f args))
+(defn- rebuild-fn!
+  "Recompute the active implementation of `entry` and publish it into its
+  LiveFn cell. Existing references to the cell, including ones captured by a
+  closure or restored from a snapshot, immediately see the new implementation."
+  [entry]
+  (def impl (collect-advices entry))
+  (put entry :impl impl)
+  (def cell (get entry :cell))
+  (if cell
+    (live-fn-set! cell impl))
+  impl)
 
-(defn- ensure-fn-entry [sym]
-  (or (get fns sym)
-      (let [e @{:base @[] :advices @[] :fn nil :dispatch nil}]
-        (put e :dispatch (fn [& args] (call sym args)))
-        (put fns sym e)
-        e)))
-
-(defn register-fn!
-  "Push `f` as the active implementation of `sym` (token-tracked for dispose!).
-  Returns the stable late-bound dispatcher function."
-  [sym f]
+(defn reserve-fn!
+  "Return the process-wide LiveFn cell for `sym`, creating it if needed.
+  The cell is a C-level value: calling it dispatches to its current
+  implementation with native argument passing, `yield` and tail calls."
+  [sym &opt arity]
   (def entry (ensure-fn-entry sym))
+  (unless (entry :cell)
+    (put entry :cell (live-fn-intern sym)))
+  (entry :cell))
+
+(defn bind-fn!
+  "Publish `f` as the active implementation of `sym` (token-tracked)."
+  [sym f &opt arity]
+  (def entry (ensure-fn-entry sym))
+  (unless (entry :cell)
+    (put entry :cell (live-fn-intern sym)))
   (def id (u/uid "fn_"))
   (array/push (entry :base) @{:id id :fn f})
   (rebuild-fn! entry)
   (on-dispose! (fn []
                  (remove-by-id! (entry :base) id)
                  (rebuild-fn! entry)))
-  (entry :dispatch))
+  (entry :cell))
+
+(each [sym v]
+  [['ontrop-reserve-fn! reserve-fn!]
+   ['ontrop-bind-fn! bind-fn!]
+   ['ontrop-set-fn-name! set-fn-name!]]
+  (put root-env sym @{:value v}))
+
+(defn call
+  "Invoke the current active implementation of late-bound `sym`."
+  [sym args]
+  (def entry (get fns sym))
+  (def cell (and entry (entry :cell)))
+  (unless cell (error (string "undefined defun: " sym)))
+  (apply cell args))
+
+(defn rehydrate-live-fns!
+  "Republish every registered implementation into its process-wide cell.
+
+  A restored image carries the `impl` functions but not the C-side registry
+  binding, so each cell must be given its implementation again before any
+  registered function runs. Call once, after the image is unmarshalled."
+  []
+  (var n 0)
+  (eachp [sym entry] fns
+    (def cell (live-fn-intern sym))
+    (put entry :cell cell)
+    (when-let [impl (entry :impl)]
+      (live-fn-set! cell impl)
+      (++ n)))
+  n)
 
 (defn advice!
-  "Wrap late-bound `sym` with `(fn [orig & args] ...)` (token-tracked for dispose!)."
+  "Wrap late-bound `sym` with `(fn [orig & args] ...)` (token-tracked for dispose!).
+  Fails loudly when `sym` has no registered implementation: a silent empty entry
+  would make the caller believe the wrapper is active when it never runs."
   [sym wrapper]
-  (def entry (ensure-fn-entry sym))
+  (def entry (get fns sym))
+  (unless entry
+    (error (string "advice!: " sym " is not a live defun"
+                   " (not defined with `defn`, or defined in the bootstrap kernel);"
+                   " nothing was registered")))
+  (unless (entry :impl)
+    (error (string "advice!: " sym " has no active implementation yet")))
   (def id (u/uid "adv_"))
   (array/push (entry :advices) @{:id id :fn wrapper})
   (rebuild-fn! entry)
@@ -114,7 +164,7 @@
   "Pop the top advice (or top override if >1 base) for `sym`."
   [sym]
   (def entry (get fns sym))
-  (unless entry (error (string "unknown defun: " sym)))
+  (unless entry (error (string "revert!: " sym " is not a live defun")))
   (cond
     (not (empty? (entry :advices))) (array/pop (entry :advices))
     (> (length (entry :base)) 1) (array/pop (entry :base))
@@ -130,30 +180,109 @@
   []
   (def out @{})
   (eachp [sym entry] fns
-    (when (entry :fn)
-      (put out sym (entry :dispatch))))
+    (when (entry :cell)
+      (put out sym (entry :cell))))
   out)
+
+(defn parse-fn-head
+  "Split `(defn name & more)` into its pieces, mirroring Janet's own `defn`:
+  leading docstring and keyword modifiers are collected, the first tuple is the
+  parameter list, and everything from there on is the function tail."
+  [name more]
+  (def n (length more))
+  (def modifiers @[])
+  (var docstr nil)
+  (var i 0)
+  (var args nil)
+  (var body-from nil)
+  (while (< i n)
+    (def x (in more i))
+    (cond
+      (string? x) (do (set docstr x) (++ i))
+      (keyword? x) (do (array/push modifiers x) (++ i))
+      (indexed? x) (do (set args x) (set body-from (inc i)) (set i n))
+      (error (string "defn " name ": expected a parameter list, got "
+                     (type x)))))
+  (unless args (error (string "defn " name ": missing parameter list")))
+  {:docstr docstr
+   :modifiers modifiers
+   :args args
+   :tail (tuple/slice more (or body-from n))})
+
+(defn defn-form
+  "Expand `(defn name [args] body...)` into a live definition.
+  Two-stage: `reserve-fn!` binds `name` to a LiveFn cell with a plain immutable
+  `def`, then `bind-fn!` publishes the implementation. Because `name` already
+  resolves to the cell while the body is compiled, self-recursion goes through
+  the cell, and the module export stays a native `:value` binding so reflection
+  and fiber marshalling keep working.
+
+  The implementation keeps the original parameter list verbatim: the VM hands
+  arguments straight to it, so `&opt`, `&named`, `& rest`, destructuring and
+  arity errors are exactly native. The anonymous `fn` is given the real name so
+  tracebacks stay clean.
+
+  `ns` prefixes unqualified names. `opts :live` false emits a native `defn`
+  (used for private definitions and for the bootstrap kernel)."
+  [name more ns opts]
+  (def opts (or opts @{}))
+  (def head (parse-fn-head name more))
+  (def sname (string name))
+  (def canon (if (and ns (not (string/find "/" sname)))
+               (symbol ns "/" sname)
+               name))
+  (if (opts :live)
+    (let [docstr (head :docstr)
+          sig (string "(" sname
+                      (string/join (map |(string/format " %j" $) (head :args)) "")
+                      ")")
+          doctext (string sig "\n\n" (or docstr ""))]
+      ~(upscope
+         (def ,name ,;(head :modifiers) ,doctext (ontrop-reserve-fn! ',canon))
+         (ontrop-bind-fn! ',canon
+                    (ontrop-set-fn-name! (fn ,(head :args) ,;(head :tail)) ,(string canon)))))
+    (let [parts @[]
+          _ (when-let [d (head :docstr)] (array/push parts d))
+          _ (each m (head :modifiers) (array/push parts m))
+          _ (array/push parts (head :args))
+          _ (each x (head :tail) (array/push parts x))]
+      (tuple 'defn name ;parts))))
 
 (defmacro defun
   "Define a late-bound, scope-tracked, advice-able function.
   Uses `(dyn :ontrop/ns)` as namespace prefix when `name` has no `/`."
   [name & more]
-  (def has-doc (string? (first more)))
-  (def docstr (if has-doc (first more) nil))
-  (def rest-forms (if has-doc (slice more 1) more))
-  (def args (first rest-forms))
-  (def body (slice rest-forms 1))
-  (def sname (string name))
-  (def ns (dyn :ontrop/ns))
-  (def canon (if (and ns (not (string/find "/" sname)))
-               (symbol ns "/" sname)
-               name))
-  (if docstr
-    ~(def ,name ,docstr (,register-fn! ',canon (fn ,name ,args ,;body)))
-    ~(def ,name (,register-fn! ',canon (fn ,name ,args ,;body)))))
+  (defn-form name more (dyn :ontrop/ns) {:live true}))
 
-# ---------------------------------------------------------------------------
-# 3. Context & effect chains
+(defn live-form
+  "Rewrite a top-level definition form into its live equivalent.
+  `defn` becomes late-bound and advice-able; `defn-` stays a native private
+  function. Every other form is returned unchanged, and only top-level forms are
+  passed through here, so a `defn` nested in a function body keeps native
+  semantics (a nested live definition would re-register on every call).
+
+  `opts` may carry `:ns` (namespace prefix; falls back to `:ontrop/ns`) and
+  `:live` false to leave a module entirely native."
+  [form opts]
+  (def opts (or opts @{}))
+  (if (and (has-key? opts :live) (not (opts :live)))
+    form
+    (if (and (tuple? form) (some |(= (first form) $) ['defn 'defn- 'core/defun]))
+      (defn-form (get form 1)
+                 (tuple/slice form 2)
+                 (or (opts :ns) (dyn :ontrop/ns))
+                 {:live (not= (first form) 'defn-)})
+      form)))
+
+(defn ns-for
+  "Derive a namespace prefix from a module path: `mods/repl/editor.janet` -> `editor`."
+  [path]
+  (def base (last (string/split "/" (string path))))
+  (if (string/has-suffix? ".janet" base)
+    (string/slice base 0 (- (length base) 6))
+    (if (string/has-suffix? ".jimage" base)
+      (string/slice base 0 (- (length base) 7))
+      base)))
 
 (defn make-ctx []
   @{:id (u/uid "c_")
@@ -210,14 +339,11 @@
   (def handlers (get (ctx :handlers) tag))
   (unless (and handlers (not (empty? handlers)))
     (error (string "unhandled effect " tag)))
-  (defn step [i p]
+  (defn- step [i p]
     (if (>= i (length handlers))
       (error (string "effect " tag " reached the end of its chain without a result"))
       (((handlers i) :fn) p (fn [p2] (step (inc i) p2)) ctx)))
   (step 0 payload))
-
-# ---------------------------------------------------------------------------
-# 4. Generic token-tracked registries
 
 (defn reg/add!
   "Register `item` in `reg-name` (optionally keyed by `key`). Token-tracked."

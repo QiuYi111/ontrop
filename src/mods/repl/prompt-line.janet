@@ -6,7 +6,7 @@
 
 (setdyn :ontrop/ns "prompt-line")
 
-(core/defun render [ctx &opt opts]
+(defn render [ctx &opt opts]
   (def opts (or opts @{}))
   (def parts @[])
   (each seg (sort-by |($ :order) (core/reg/list ctx :repl/prompt-segments))

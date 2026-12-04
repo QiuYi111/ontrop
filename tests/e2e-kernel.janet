@@ -1,4 +1,3 @@
-# tests/e2e-kernel.janet -- 4-primitive kernel (scope/dispose!, defun/advice!/revert!, snapshot).
 
 (import ./harness :as t)
 (import ../src/kernel/core :as core)
@@ -24,13 +23,11 @@
     (t/eq "s2" (((core/reg/get ctx :tools "t") :fn) @{} ctx))
     (t/eq "s2" (((core/reg/get ctx :commands "cmd") :run) ctx @[]))
 
-    # Dispose :s1 first (non-LIFO): :s2's registrations MUST survive!
     (core/dispose! :s1)
     (t/eq 12 (core/call 'calc [10]))
     (t/eq "s2" (((core/reg/get ctx :tools "t") :fn) @{} ctx))
     (t/eq "s2" (((core/reg/get ctx :commands "cmd") :run) ctx @[]))
 
-    # Dispose :s2: everything cleanly gone.
     (core/dispose! :s2)
     (t/eq nil (core/reg/get ctx :tools "t"))
     (t/eq nil (core/reg/get ctx :commands "cmd"))))
@@ -42,21 +39,17 @@
     (defn caller [w] (core/call 'greet [w]))
     (t/eq "hi world" (caller "world"))
 
-    # Add advice in a separate scope
     (core/scope :fn-adv
       (core/advice! 'greet (fn [orig who] (string "[" (orig who) "]"))))
     (t/eq "[hi world]" (caller "world"))
 
-    # Override base defun in another scope
     (core/scope :fn-ov
       (core/defun greet [who] (string "yo " who)))
     (t/eq "[yo world]" (caller "world"))
 
-    # Non-LIFO dispose of :fn-adv removes only the advice, keeping :fn-ov!
     (core/dispose! :fn-adv)
     (t/eq "yo world" (caller "world"))
 
-    # revert! pops :fn-ov back to :fn-base
     (core/revert! 'greet)
     (t/eq "hi world" (caller "world"))
 
@@ -119,14 +112,11 @@
 (t/test ",expr and eval rentals are disposable without restart (eval/rent)"
   (fn []
     (def ctx (core/make-ctx))
-    # Harness-side registrations live in their own scope and MUST survive.
+
     (core/scope :s-harness
       (core/reg/add! ctx :commands {:name "keep" :run (fn [_ _] "kept")} "keep"))
     (def caps {"ctx" ctx})
 
-    # Rent through the exact path the agent's eval tool uses. Do NOT wrap this in
-    # with-dyns here: sandbox/eval-code must own that itself, or the guarantee
-    # silently disappears while this test keeps passing.
     (sandbox/eval-code "(do (core/reg/add! ctx :commands {:name \"junk\" :run (fn [_ _] \"j\")} \"junk\") :ok)"
                        {:caps caps})
     (sandbox/eval-code "(do (core/handle ctx :probe/eff (fn [p n c] {:tag :leaked})) :ok)" {:caps caps})
@@ -140,5 +130,28 @@
     (t/eq false (core/handled? ctx :probe/eff) "rented handler gone")
     (t/ok (core/reg/get ctx :commands "keep") "harness command untouched")
     (core/dispose! :s-harness)))
+
+(t/test "fiber/new rejects non-functions without reading a bad pointer"
+  (fn []
+    (t/eq false (first (protect (fiber/new 123))))
+    (t/eq false (first (protect (fiber/new print))))
+    (core/scope :fiber-cell
+      (core/defun cell-body [] :ok))
+    (def cell (get (core/fn-bindings) 'cell-body))
+    (t/ok (= :ontrop/live-fn (type cell)) "defun produced a cell")
+    (core/live-fn-set! cell (fn [] :ran))
+    (def fib (fiber/new cell))
+    (t/eq :fiber (type fib) "live-fn cell is accepted by fiber/new")
+    (t/eq :ran (resume fib) "cell fiber runs its implementation")
+    (core/dispose! :fiber-cell)))
+
+(t/test "fiber/new rejects a cell bound to a cfunction"
+  (fn []
+    (core/scope :fiber-cfun
+      (core/defun cfun-body [] :ok))
+    (def cell (get (core/fn-bindings) 'cfun-body))
+    (core/live-fn-set! cell print)
+    (t/eq false (first (protect (fiber/new cell))))
+    (core/dispose! :fiber-cfun)))
 
 (t/run "e2e-kernel")

@@ -46,7 +46,7 @@
             (when (not (empty? active-mods))
               (string "- active mods: " (string/join active-mods ", ")))])))
 
-(core/defun compile-sections [ctx]
+(defn compile-sections [ctx]
   (def filter-names (u/get-in ctx [:config :prompt-sections]))
   (def all (core/reg/list ctx :prompt/sections))
   (def static-secs @[])
@@ -74,7 +74,7 @@
    :dynamic-text (string/join dynamic-parts "\n\n")
    :text (string/join all-parts "\n\n")})
 
-(core/defun system-prompt [ctx]
+(defn system-prompt [ctx]
   ((compile-sections ctx) :text))
 
 (defn tool-specs-for [ctx]
@@ -164,7 +164,7 @@
    :tools (tool-specs-for ctx)
    :system sys})
 
-(core/defun compact! [ctx &opt opts]
+(defn compact! [ctx &opt opts]
   (def opts (or opts @{}))
   (def sess (ctx :session))
   (def messages (session/messages sess))

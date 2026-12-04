@@ -93,7 +93,7 @@
   restarting ontrop. Rentals never touch disk, so a restart already clears them."
   :eval/rent)
 
-(core/defun eval-code [ctx code]
+(defn eval-code [ctx code]
   (sources/install-module-loader!)
   (def parsed (protect (parse-all code)))
   (if (not (parsed 0))

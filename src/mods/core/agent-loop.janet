@@ -63,7 +63,7 @@
                     (each fr (debug/stacktrace f 30) (print "   " fr)))
                   (error e))))))
 
-(core/defun run-turn [ctx input &opt opts]
+(defn run-turn [ctx input &opt opts]
   (def opts (or opts @{}))
   (def st (ctx :state))
   (put st :cancelled false)

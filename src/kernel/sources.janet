@@ -1,10 +1,6 @@
-# kernel/sources.janet -- read-only self-introspection of the embedded source tree.
-#
-# In the compiled binary, `ontrop/inflate` is registered in root-env by C and
-# decompresses the embedded source tree in memory on first access.
-# In dev mode (`janet src/main.janet`), it reads directly from local `src/`.
 
 (import ./util :as u)
+(import ./core :as core)
 (import ./embedded_assets :as assets)
 
 (var *tree-cache* nil)
@@ -159,9 +155,6 @@
   [name]
   (read-many (bundle-paths name)))
 
-# ---------------------------------------------------------------------------
-# Native Janet module/loaders integration for live/embedded imports
-
 (def registered-modules @{})
 
 (defn register-module!
@@ -206,22 +199,49 @@
     p
     nil))
 
+(defn- bootstrap-module?
+  "True when `rel` is already resident as a native module.
+
+  The bootstrap set is exactly what `main.janet` imports before calling
+  `install-module-loader!`: `util`, `core`, `sources` and the bundled assets.
+  Those must stay native -- `core` carries the dispatch machinery that every
+  live definition calls into, and the loader itself lives in `sources`.
+
+  Every other module, including the rest of `kernel/` (`snapshot`, `effects`,
+  `env`, `mods`, `paths`, `json`), is loaded live. Detecting it from the module
+  cache rather than from a hard-coded list keeps this correct if the boot order
+  changes."
+  [rel]
+  (not (nil? (get module/cache (string "src/" rel)))))
+
 (defn- ontrop-loader [path &]
-  (if-let [m (get registered-modules path)]
+  (def m (get registered-modules path))
+
+  (def cached (or (get module/cache path)
+                  (get module/cache (string "src/" path ".janet"))))
+  (if m
     m
-    (do
+    (if cached
+      cached
+      (do
       (def rel (string path ".janet"))
       (def src (read rel))
       (def e (make-env))
+      (def native? (bootstrap-module? rel))
       (put e :current-file rel)
+
+      (put e 'ontrop-reserve-fn! @{:value core/reserve-fn!})
+      (put e 'ontrop-bind-fn! @{:value core/bind-fn!})
+      (put e 'ontrop-set-fn-name! @{:value core/set-fn-name!})
       (when-let [cur-env (fiber/getenv (fiber/current))]
         (eachp [k v] cur-env
           (when (and (keyword? k) (not (has-key? e k)))
             (put e k v))))
       (put module/cache path e)
-      (with-dyns [:current-file rel]
+      (def lf-opts (if native? {:live false} {:ns (core/ns-for rel)}))
+      (with-dyns [:current-file rel :ontrop/ns (lf-opts :ns)]
         (each form (parse-all src)
-          (def f (compile form e))
+          (def f (compile (core/live-form form lf-opts) e))
           (unless (function? f)
             (error (string "compile error in " rel ": "
                            (if (and (table? f) (f :error)) (f :error) f))))
@@ -229,12 +249,21 @@
           (fiber/setenv fib e)
           (def res (resume fib))
           (when (= :error (fiber/status fib)) (error res))))
-      e)))
+      e))))
 
 (defn install-module-loader!
-  "Register the :ontrop loader in Janet's native module/loaders + module/paths."
+  "Register the :ontrop loader in Janet's native module/loaders + module/paths.
+
+  The resolver is prepended, not appended: Janet walks `module/paths` in order
+  and the built-in `.:all:.janet -> source` entry would otherwise win for every
+  relative import, so module sources would be compiled by the plain source
+  loader and never get their top-level `defn`s rewritten into live ones.
+
+  Also publishes the three expansion helpers in `root-env` so a rewritten
+  `(defn ...)` resolves regardless of whether the module imports `core`."
   []
   (unless (get module/loaders :ontrop)
     (put module/loaders :ontrop ontrop-loader)
-    (array/push module/paths [(fn [p] (resolve-ontrop-path p)) :ontrop]))
+    (array/insert module/paths 0 [(fn [p] (resolve-ontrop-path p)) :ontrop])
+    nil)
   true)

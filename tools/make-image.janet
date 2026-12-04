@@ -1,4 +1,4 @@
-# tools/make-image.janet -- compile src/main.janet into build/ontrop_image.h
+
 (import ../src/main :as app)
 
 (def img (make-image app/main))

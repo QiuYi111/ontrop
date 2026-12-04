@@ -9,7 +9,7 @@
 (defn spinner-frame [i]
   (get spinner (mod i (length spinner))))
 
-(core/defun human-tokens [n]
+(defn human-tokens [n]
   (def n (or n 0))
   (cond
     (< n 1000) (string n)
@@ -38,19 +38,19 @@
 (defn- sgr [code s]
   (if (ts :enabled) (string "\x1b[" code "m" s "\x1b[0m") (string s)))
 
-(core/defun bold [s] (sgr "1" s))
-(core/defun dim [s] (sgr "38;2;108;112;134" s))
-(core/defun rail [s] (sgr "38;2;69;71;90" s))
-(core/defun accent [s] (sgr "38;2;122;162;255" s))
-(core/defun green [s] (sgr "38;2;78;209;126" s))
-(core/defun red [s] (sgr "38;2;242;90;90" s))
-(core/defun amber [s] (sgr "38;2;247;173;49" s))
-(core/defun cyan [s] (sgr "38;2;125;207;255" s))
-(core/defun purple [s] (sgr "38;2;187;154;247" s))
+(defn bold [s] (sgr "1" s))
+(defn dim [s] (sgr "38;2;108;112;134" s))
+(defn rail [s] (sgr "38;2;69;71;90" s))
+(defn accent [s] (sgr "38;2;122;162;255" s))
+(defn green [s] (sgr "38;2;78;209;126" s))
+(defn red [s] (sgr "38;2;242;90;90" s))
+(defn amber [s] (sgr "38;2;247;173;49" s))
+(defn cyan [s] (sgr "38;2;125;207;255" s))
+(defn purple [s] (sgr "38;2;187;154;247" s))
 
 (defn newline [] (if (ts :enabled) "\r\n" "\n"))
-(core/defun write [s] (out s))
-(core/defun line [s] (out (string s (newline))))
+(defn write [s] (out s))
+(defn line [s] (out (string s (newline))))
 
 (defn setup-color! [&opt opts]
   (def opts (or opts @{}))
