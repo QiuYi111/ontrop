@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to unpublish (e.g. 0.7.0)"
+        description: "Version to deprecate"
         required: true
 
 permissions:
@@ -12,16 +12,17 @@ permissions:
   id-token: write
 
 jobs:
-  unpublish:
+  deprecate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
-
-      - name: Who am I
-        run: npm whoami || echo "not authenticated"
-
-      - name: Unpublish
-        run: npm unpublish "ontrop@${{ inputs.version }}" --force
+      - name: Deprecate
+        run: |
+          npm deprecate "ontrop@${{ inputs.version }}" "Broken build: launcher is missing its node shebang. Use 0.7.1 or later."
+      - name: Verify
+        run: |
+          sleep 5
+          curl -s "https://registry.npmjs.org/ontrop/${{ inputs.version }}" | head -c 300
