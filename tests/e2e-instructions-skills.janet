@@ -160,9 +160,9 @@
     (protect (os/execute ["/bin/rm" "-rf" tmp] :p))
     (unless (res 0) (error (res 1)))))
 
-(t/test "evolve tool patches built-in source via :target/:old/:new + :test gate"
+(t/test "evolve tool iterates a standalone user mod and never forks built-ins"
   (fn []
-    (def tmp (string "/tmp/ontrop-patch-e2e-" (os/time) "-" (math/floor (* 100000 (math/random)))))
+    (def tmp (string "/tmp/ontrop-evolve-e2e-" (os/time) "-" (math/floor (* 100000 (math/random)))))
     (def mods-dir (string tmp "/mods"))
     (def sess-dir (string tmp "/sessions"))
     (u/ensure-dir mods-dir)
@@ -173,25 +173,38 @@
     (def ctx (app/make-runtime {:profile :repl :overrides @{:provider :mock} :safe true}))
     (def ev-tool (core/reg/get ctx :tools "evolve"))
 
+    # `:target` is gone from the schema and treated as an unknown argument.
+    (t/eq nil (u/get-in ev-tool [:parameters :properties :target]))
+    (t/eq nil (find |(= "target" (string $))
+                    (keys (u/get-in ev-tool [:parameters :properties]))))
+
     (def bad-out
-      ((ev-tool :fn) {:target "mods/repl/prompt-line.janet"
-                      :old "(string (string/join parts \" \") \" \")"
-                      :new "(string (string/join parts \" \") \" λ \")"
+      ((ev-tool :fn) {:name "greeter"
+                      :source "(defn greet [who] (string \"hi \" who))"
                       :test "false"}
        ctx))
     (t/ok (string/find "\"ok\":false" bad-out))
-    (t/eq nil (os/stat (string mods-dir "/patch-prompt-line.janet") :mode))
+    (t/eq nil (os/stat (string mods-dir "/greeter.janet") :mode))
 
     (def good-out
-      ((ev-tool :fn) {:target "mods/repl/prompt-line.janet"
-                      :old "(string (string/join parts \" \") \" \")"
-                      :new "(string (string/join parts \" \") \" λ \")"
-                      :test "(not (nil? (string/find \"λ\" (prompt-line/render ctx))))"}
+      ((ev-tool :fn) {:name "greeter"
+                      :source "(defn greet [who] (string \"hi \" who))"
+                      :test "(= \"hi bob\" (greet \"bob\"))"}
        ctx))
     (t/ok (string/find "\"ok\":true" good-out))
-    (t/ok (= :file (os/stat (string mods-dir "/patch-prompt-line.janet") :mode)))
+    (t/ok (= :file (os/stat (string mods-dir "/greeter.janet") :mode)))
 
-    (core/dispose! :mod/patch-prompt-line)
+    # In-place patch of that user mod still works without :target.
+    (def patch-out
+      ((ev-tool :fn) {:name "greeter"
+                      :old "(string \"hi \" who)"
+                      :new "(string \"yo \" who)"
+                      :test "(= \"yo bob\" (greet \"bob\"))"}
+       ctx))
+    (t/ok (string/find "\"ok\":true" patch-out))
+    (t/ok (string/find "yo " (u/read-file (string mods-dir "/greeter.janet"))))
+
+    (core/dispose! :mod/greeter)
     (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
 
 (t/test "standalone binary in isolated /tmp lists and activates embedded ontrop-evolve skill"

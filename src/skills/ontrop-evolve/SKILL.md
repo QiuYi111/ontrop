@@ -1,6 +1,6 @@
 ---
 name: ontrop-evolve
-description: Live Janet Lisp runtime guide for inspecting state, patching built-in mods, live skill overrides, adding defun/advice/tools/commands, and rolling back safely. Use when extending or modifying ontrop itself.
+description: Live Janet Lisp runtime guide for inspecting state, evolving user mods, live skill overrides, adding defun/advice/tools/commands, and rolling back safely. Use when extending or modifying ontrop itself.
 ---
 
 # Live Self-Evolution (`ontrop`)
@@ -24,7 +24,8 @@ description: Live Janet Lisp runtime guide for inspecting state, patching built-
 ## 3. Evolve Modes (`evolve` tool)
 - **Inline**: `evolve {:name "foo" :source "..." :test "..."}`
 - **From file / after `edit`**: write `~/.ontrop/mods/foo.janet` (or `/tmp/foo.janet`), then call `evolve {:name "foo" :test "..."}` (reloads existing mod) or `evolve {:path "/tmp/foo.janet" :name "foo" :test "..."}`.
-- **In-place patch**: `evolve {:name "foo" :old "..." :new "..." :test "..."}` patches `~/.ontrop/mods/foo.janet`; `evolve {:target "mods/..." :old "..." :new "..." :test "..."}` patches a built-in module.
+- **In-place patch**: `evolve {:name "foo" :old "..." :new "..." :test "..."}` patches `~/.ontrop/mods/foo.janet`. `evolve` only ever creates or iterates standalone user mods.
+- **Built-in behaviour is never patched by `evolve`**: use `advice!` / `intercept` / a `defun` override in a user mod instead.
 - **`:test` note**: runs in `:trial/mod` against public `ctx` registries and `defun`s (not private `defn-` locals).
 
 ## 4. `eval` Tool & Recovery
