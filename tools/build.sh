@@ -1,8 +1,5 @@
 #!/bin/sh
-# tools/build.sh -- build the single-file ontrop binary (< 1 MB).
-#
-# Requires: cc, python3, curl + tar (first run only to fetch Janet 1.43.1).
-# Override the Janet checkout with JANET_SRC=/path/to/janet-1.43.1.
+
 set -eu
 VERSION=1.43.1
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -41,6 +38,19 @@ if [ ! -f "$LIB" ] || [ ! -x "$JANET_BIN" ]; then
 fi
 
 python3 tools/embed.py
+
+JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
+make -C "$SRC_DIR" -j"$JOBS" CFLAGS="-Os $PLATFORM_FLAGS" build/janet_boot >/dev/null
+rm -f "$SRC_DIR/build/c/janet.c"
+make -C "$SRC_DIR" CFLAGS="-Os $PLATFORM_FLAGS" build/c/janet.c >/dev/null
+python3 tools/patch_janet.py "$SRC_DIR"
+rm -f "$SRC_DIR/build/janet.o" "$SRC_DIR/build/libjanet.a"
+make -C "$SRC_DIR" -j"$JOBS" CFLAGS="-Os $PLATFORM_FLAGS" \
+  build/janet build/libjanet.a >/dev/null
+grep -q "ONTROP LIVE-FN PATCH" "$SRC_DIR/build/c/janet.c" || {
+  printf 'error: amalgam was regenerated after patching\n' >&2
+  exit 1
+}
 
 mkdir -p build
 "$JANET_BIN" tools/make-image.janet

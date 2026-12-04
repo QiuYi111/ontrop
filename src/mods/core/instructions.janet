@@ -69,7 +69,7 @@
       (array/push out line)))
   (u/truncate (string/join out "\n") per-file-cap (string path " truncated")))
 
-(core/defun discover
+(defn discover
   "Ordered list of candidate instruction files (lowest -> highest priority)."
   [ctx]
   (def out @[])
@@ -98,14 +98,14 @@
 
 (defn sources [ctx] (discover ctx))
 
-(core/defun select
+(defn select
   "Filter or reorder discovered instruction candidates (advice-able)."
   [ctx candidates]
   (if-let [allowed (u/get-in ctx [:config :instruction-scopes])]
     (filter (fn [c] (some |(= $ (c :scope)) allowed)) candidates)
     candidates))
 
-(core/defun load-instructions [ctx]
+(defn load-instructions [ctx]
   (def items @[])
   (def seen @{})
   (def cap (or (u/get-in ctx [:config :instructions-budget]) total-cap))
@@ -121,7 +121,7 @@
         (array/push items (merge s {:content clipped :chars (length clipped)})))))
   items)
 
-(core/defun render [ctx]
+(defn render [ctx]
   (def items (load-instructions ctx))
   (when (not (empty? items))
     (def blocks

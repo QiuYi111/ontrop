@@ -149,7 +149,7 @@
                       :dir nil
                       :mod-path nil})))))
 
-(core/defun discover
+(defn discover
   "Return sorted array of discovered skills (higher-precedence sources override same name)."
   [ctx]
   (def by-name @{})
@@ -206,7 +206,7 @@
 (defn- skill-scope [name]
   (keyword (string "skill/" name)))
 
-(core/defun deactivate!
+(defn deactivate!
   "Dispose any companion scope mounted by skill `name`."
   [ctx name]
   (def sname (string name))
@@ -224,7 +224,7 @@
     (= :fs (s :source)) ((parse-skill-md (u/read-file (s :path))) :body)
     (or (s :body) "")))
 
-(core/defun activate!
+(defn activate!
   "Load a skill's SKILL.md body, list companion files, and load optional hybrid mod.janet."
   [ctx name]
   (def s (find-skill ctx name))
@@ -313,7 +313,7 @@
   (or (= sc :project-ontrop) (= sc :project-agents)
       (= sc :user-ontrop) (= sc :registry) (= sc :config)))
 
-(core/defun score
+(defn score
   "Score a skill against `query` for recommendation/search (advice-able)."
   [ctx s query]
   (def active (mounted-map ctx))
@@ -336,7 +336,7 @@
     (when (string/find t desc-l) (+= sc 2)))
   sc)
 
-(core/defun select
+(defn select
   "Select external skills for the system prompt (advice-able)."
   [ctx items &opt opts]
   (def limit (or (and opts (opts :limit))
@@ -388,7 +388,7 @@
             (if (get active (s :name)) " [active]" "")))
   (string "- " (s :name) tags ": " (u/one-line (s :description) 160)))
 
-(core/defun render-builtin
+(defn render-builtin
   "Render static built-in ontrop skills (bodies inlined into cached prefix)."
   [ctx]
   (def builtins (filter |($ :builtin) (discover ctx)))
@@ -396,7 +396,7 @@
     (def parts (map |(string/trim (skill-body $)) builtins))
     (string/join (filter |(not (empty? $)) parts) "\n\n")))
 
-(core/defun render-external
+(defn render-external
   "Render dynamic recommended external skills index."
   [ctx]
   (def ext (filter |(not ($ :builtin)) (discover ctx)))

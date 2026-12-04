@@ -1,9 +1,11 @@
-# main.janet -- thin Emacs-style live Janet boot entrypoint.
 
 (import ./kernel/util :as u)
 (import ./kernel/paths :as paths)
 (import ./kernel/json :as json)
 (import ./kernel/sources :as sources)
+
+(sources/install-module-loader!)
+
 (import ./kernel/core :as core)
 (import ./kernel/effects :as effects)
 (import ./kernel/env :as env)
@@ -64,8 +66,7 @@
       "kernel/env" "env/"
       "kernel/snapshot" "snap/"
       "kernel/mods" "mods/"
-      "mods/core/skills" "skills/"
-      "mods/repl/theme" "tui-theme/"))
+      "mods/core/skills" "skills/"))
   (sources/install-module-loader!))
 
 (def usage-text
@@ -230,6 +231,7 @@
   "Build a live Janet ctx, initialize profile scopes, load :config & :session,
    and boot-load ~/.ontrop/init.janet + ~/.ontrop/mods/*.janet unless :safe."
   [o]
+  (core/rehydrate-live-fns!)
   (register-kernel-modules!)
   (when-let [cfg-path (o :config)]
     (setdyn :ontrop/config (u/expand-home cfg-path)))
@@ -240,7 +242,6 @@
     (or (o :profile)
         (if (o :sub) :cli (or (o :mode) :repl))))
 
-  # Clean any prior global scopes from an earlier make-runtime in the same process
   (each sk (core/active-scopes)
     (core/dispose! sk))
 

@@ -1,7 +1,3 @@
-# kernel/mods.janet -- human-readable live mods (~/.ontrop/mods/*.janet & init.janet).
-#
-# Each mod file is plain Janet executed inside `(core/scope :mod/<name> ...)`.
-# Reloading disposes the previous scope atomically; --safe skips boot loading.
 
 (import ./util :as u)
 (import ./paths :as paths)
@@ -42,7 +38,8 @@
   (def sk (scope-key mname))
   (core/dispose! sk)
   (core/scope sk
-    (env/eval-source src {:current-file current-file
+    (env/eval-source src {:current-file (or current-file p)
+                          :ns mname
                           :extra {'ctx ctx
                                   'mods/load! (fn [n &opt fp] (load-mod! ctx n fp))}}))
   {:name mname :scope sk :path p})

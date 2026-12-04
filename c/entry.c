@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "janet.h"
+#include "live_fn.h"
 #include "inflate.h"
 #include "ontrop_image.h"
 
@@ -27,6 +28,8 @@ int main(int argc, char **argv) {
     janet_init();
 
     JanetTable *env = janet_core_env(NULL);
+    ontrop_live_fn_init();
+    ontrop_live_fn_register_cfuns(env);
     janet_def(env, "ontrop/inflate", janet_wrap_cfunction(cfun_ontrop_inflate),
               "Decompress raw DEFLATE bytes given expected raw size.");
 

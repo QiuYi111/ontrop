@@ -70,7 +70,7 @@
       :redraw)
     :redraw))
 
-(core/defun render-lines [ctx pk width]
+(defn render-lines [ctx pk width]
   (def dim theme/dim)
   (def accent theme/accent)
   (def bold theme/bold)

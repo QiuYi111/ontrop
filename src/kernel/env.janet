@@ -1,7 +1,3 @@
-# kernel/env.janet -- unified full-Janet live evaluation environment.
-#
-# Exposes 4-primitive core APIs (scope/dispose!, defun/advice!/revert!,
-# handle/intercept/dispatch, reg/*), kernel modules, and flat Emacs ergonomics.
 
 (import ./core :as core)
 (import ./effects :as effects)
@@ -68,6 +64,14 @@
      ['core/revert! core/revert!]
      ['core/list-fns core/list-fns]
      ['core/fn-bindings core/fn-bindings]
+     ['core/rehydrate-live-fns! core/rehydrate-live-fns!]
+     ['core/reserve-fn! core/reserve-fn!]
+     ['core/bind-fn! core/bind-fn!]
+     ['ontrop/live-fn-intern core/live-fn-intern]
+     ['ontrop/live-fn-set! core/live-fn-set!]
+     ['ontrop/live-fn-get core/live-fn-get]
+     ['ontrop/set-fn-name! core/set-fn-name!]
+     ['ontrop/live-fn-sym core/live-fn-sym]
      ['core/make-ctx core/make-ctx]
      ['core/clone-ctx core/clone-ctx]
      ['core/handle core/handle]
@@ -108,7 +112,6 @@
      ['u/token-estimate u/token-estimate] ['u/iso-time u/iso-time]
      ['u/format-bytes u/format-bytes] ['u/file-size u/file-size]
 
-     # Flat Emacs + Scope ergonomics
      ['dispose! core/dispose!]
      ['on-dispose! core/on-dispose!]
      ['advice! core/advice!]
@@ -140,7 +143,6 @@
      ['source sources/read] ['sources sources/list-files] ['find-source sources/find]]
     (put env sym @{:value val}))
 
-  # Macros (defun, scope)
   (put env 'defun @{:macro true :value core/defun})
   (put env 'scope @{:macro true :value core/scope})
   (put env 'core/defun @{:macro true :value core/defun})
@@ -189,14 +191,20 @@
   (def e (make-live-env opts))
   (when-let [cf (and opts (opts :current-file))]
     (put e :current-file cf))
+  (def lf-opts (if (and opts (or (opts :ns) (opts :current-file)))
+                 (merge opts {:ns (or (opts :ns)
+                                      (core/ns-for (opts :current-file))
+                                      (dyn :ontrop/ns))})
+                 opts))
   (when-let [cur-env (fiber/getenv (fiber/current))]
     (eachp [k v] cur-env
       (when (and (keyword? k) (not (has-key? e k)))
         (put e k v))))
-  (with-dyns [:current-file (or (and opts (opts :current-file)) (dyn :current-file))]
+  (with-dyns [:current-file (or (and opts (opts :current-file)) (dyn :current-file))
+              :ontrop/ns (or (and opts (opts :ns)) (dyn :ontrop/ns))]
     (var last-val nil)
     (each form (parsed 1)
-      (def compiled (protect (compile form e)))
+      (def compiled (protect (compile (core/live-form form lf-opts) e)))
       (unless (and (compiled 0) (function? (compiled 1)))
         (error (string "compile error: "
                        (let [err (compiled 1)]

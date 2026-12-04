@@ -74,7 +74,7 @@
             (def r (protect (string x)))
             (if (r 0) (r 1) (string "<" (type x) ">")))))
 
-(core/defun eval-code
+(defn eval-code
   "Evaluate Janet source. Uses full Janet by default (with stdout captured
   and os/exit guarded); pass :restricted true for make-restricted-env."
   [code &opt opts]
