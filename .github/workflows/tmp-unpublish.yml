@@ -1,0 +1,27 @@
+name: tmp-unpublish
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to unpublish (e.g. 0.7.0)"
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  unpublish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Who am I
+        run: npm whoami || echo "not authenticated"
+
+      - name: Unpublish
+        run: npm unpublish "ontrop@${{ inputs.version }}" --force
