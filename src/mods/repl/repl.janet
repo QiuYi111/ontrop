@@ -44,15 +44,23 @@
       (and (= base "git") (or (= arg1 "commit") (truthy? (string/find " -i" cmd)) (truthy? (string/find " -p" cmd))))))
 
 (defn kill-child-tree
-  "Kill `proc` and its descendants. `os/proc-kill` signals only the direct
-  child (usually /bin/sh), so the real work survives as an orphan otherwise."
+  "Kill `proc` and every descendant."
   [proc]
+  # os/proc-kill signals only the direct child, and pkill -P is not recursive
+  # either. That is not enough: on Linux `sh -c "cd X && cmd"` keeps a shell
+  # *and* the real command (two levels), so the grandchild gets reparented to
+  # PID 1 and keeps running. macOS usually execs the shell away, which hides
+  # the bug and is why this only failed on CI.
+  #
+  # Collect the whole subtree first, while the parent links still exist, then
+  # signal it and finally the process itself.
   (def pid (proc :pid))
   (when pid
-    (protect (os/execute ["/bin/sh" "-c"
-                          (string "pkill -9 -P " pid " 2>/dev/null; "
-                                  "kill -9 " pid " 2>/dev/null")]
-                         :p)))
+    (def script
+      (string "( c() { for k in $(pgrep -P $1 2>/dev/null); do c $k; echo $k; done; }; "
+              "for v in $(c " pid "); do kill -9 $v 2>/dev/null; done; "
+              "kill -9 " pid " 2>/dev/null)"))
+    (protect (os/execute ["/bin/sh" "-c" script] :p)))
   (protect (os/proc-kill proc true)))
 
 (defn quit-command?
@@ -317,18 +325,10 @@
     []
     # Kill the child trees *before* the cancel flag is visible. The bash tool
     # reacts to `:cancelled` by killing its own direct child, which reparents
-    # the grandchildren to PID 1 and makes `pkill -P` miss them.
+    # the grandchildren to PID 1 and makes any parent-link walk miss them.
     (when-let [procs (u/get-in c [:state :active-procs])]
       (eachp [proc _] procs
-        (def pid (proc :pid))
-        # `os/proc-kill` signals only the direct child (usually /bin/sh), so the
-        # real work (`sleep`, `curl`) survives as an orphan. Kill the whole tree.
-        (when pid
-          (protect (os/execute ["/bin/sh" "-c"
-                                (string "pkill -9 -P " pid " 2>/dev/null; "
-                                        "kill -9 " pid " 2>/dev/null")]
-                               :p)))
-        (protect (os/proc-kill proc true))))
+        (kill-child-tree proc)))
     (put (c :state) :cancelled true)
     (when (core/handled? c :llm/abort)
       (protect (core/dispatch c :llm/abort @{})))

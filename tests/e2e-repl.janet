@@ -448,6 +448,44 @@
     (t/eq 0 orphans "the tool's grandchildren must not survive the quit")
     (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
 
+(t/test "kill-child-tree reaches grandchildren, not just direct children"
+  (fn []
+    # Linux keeps `sh -c "cd X && cmd"` as two processes; macOS usually execs
+    # the shell away. A one-level kill leaves the real command orphaned, which
+    # is why this only failed on CI.
+    (def p (os/spawn ["/bin/sh" "-c" "/bin/sh -c \"sleep 45; true\"; true"]
+                     :p {:out :pipe :err :out}))
+    (ev/sleep 0.4)
+    (def victims @[])
+    # os/execute drops stdout, so read pgrep through a pipe.
+    (defn kids-of [pid]
+      (def sp (os/spawn ["/bin/sh" "-c" (string "pgrep -P " pid " || true")]
+                        :p {:out :pipe :err :out}))
+      (def buf @"")
+      (while true
+        (def chunk (ev/read (sp :out) 4096))
+        (if (nil? chunk) (break) (buffer/push-string buf chunk)))
+      (os/proc-wait sp)
+      (filter |(not (empty? $)) (string/split "\n" (string buf))))
+    (def todo2 @[(p :pid)])
+    (while (> (length todo2) 0)
+      (def cur (array/pop todo2))
+      (each k (kids-of cur)
+        (def n (scan-number k))
+        (when n
+          (array/push victims n)
+          (array/push todo2 n))))
+    (t/ok (> (length victims) 1)
+          (string "expected a multi-level tree, saw " (length victims)))
+    (repl/kill-child-tree p)
+    (ev/sleep 0.5)
+    (def alive @[])
+    (each v victims
+      (def r (protect (os/execute ["/bin/sh" "-c" (string "kill -0 " v)] :p)))
+      (when (and (r 0) (= 0 (r 1))) (array/push alive v)))
+    (t/eq @[] alive "every descendant must die, not only the direct child")
+    (protect (os/execute ["/bin/sh" "-c" "pkill -9 -f 'sleep 45'"] :p))))
+
 (t/test "shell command yields to Ctrl+C, /quit and type-ahead (--shell and !)"
   (fn []
     (def tmp (string "/tmp/ontrop-shellint-e2e-" (os/time) "-" (math/floor (* 100000 (math/random)))))
@@ -548,7 +586,11 @@
     (t/ok (< (num d1) 5) (string "/quit during '!' took " d1))
     (t/ok (< (num d2) 5) (string "Ctrl+C during '!' took " d2))
     (t/ok (< (num d3) 5) (string "Ctrl+C in --shell took " d3))
-    (t/eq "0" (field "LEFTOVER") "no tool child may survive")
+    (def leftover (field "LEFTOVER"))
+    (t/eq "0" leftover
+          (string "no tool child may survive; survivors=" leftover
+                  " cases: PLAIN=" d0 " SIX=" d4 " QUIT=" d1
+                  " BANG=" d2 " ESHELL=" d3))
     (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
 
 (t/run "e2e-repl")
