@@ -511,6 +511,20 @@
        "            except OSError: return\n"
        "            if not c: return\n"
        "            out.extend(c)\n"
+       "all_pids = set()\n"
+       "def children(root):\n"
+       "    # pgrep(1) directly, not via /bin/sh: on Linux /bin/sh keeps a child\n"
+       "    # shell around, so a shell-based walk counts its own helper.\n"
+       "    r = subprocess.run(['pgrep', '-P', str(root)], capture_output=True, text=True)\n"
+       "    return [int(k) for k in r.stdout.split()]\n"
+       "def snapshot():\n"
+       "    seen, todo = set(), [os.getpid()]\n"
+       "    while todo:\n"
+       "        cur = todo.pop()\n"
+       "        for k in children(cur):\n"
+       "            if k not in seen and k != cur:\n"
+       "                seen.add(k); todo.append(k)\n"
+       "    return seen\n"
        "def run(mode, keys, wait):\n"
        "    global master, slave\n"
        "    master, slave = pty.openpty()\n"
@@ -521,6 +535,9 @@
        "    os.close(slave); drain(1.5)\n"
        "    for k in keys:\n"
        "        os.write(master, k); drain(wait)\n"
+       "    # Remember the live subtree while it exists; after the quit it is\n"
+       "    # either dead or reparented to PID 1 and unreachable from here.\n"
+       "    all_pids.update(snapshot())\n"
        "    t0 = time.time()\n"
        "    if p.poll() is None:\n"
        "        try: os.write(master, b'/quit\\r')\n"
@@ -541,21 +558,11 @@
        "print('QUIT_SHELL %.2f %s' % (el1, h1))\n"
        "print('CTRLC_BANG %.2f %s' % (el2, h2))\n"
        "print('CTRLC_ESHELL %.2f %s' % (el3, h3))\n"
-       "# Count only descendants of this python: a global pgrep would also\n"
-       "# catch leftovers from the earlier quit test, making this flaky.\n"
-       "def living(root):\n"
-       "    seen, todo = set(), [root]\n"
-       "    while todo:\n"
-       "        cur = todo.pop()\n"
-       "        kids = subprocess.run(['/bin/sh','-c','pgrep -P %d' % cur],\n"
-       "                              capture_output=True, text=True).stdout.split()\n"
-       "        for k in kids:\n"
-       "            k = int(k)\n"
-       "            if k not in seen:\n"
-       "                seen.add(k); todo.append(k)\n"
-       "    return seen\n"
-       "time.sleep(0.3)\n"
-       "print('LEFTOVER', len(living(os.getpid())))\n"
+       "time.sleep(0.5)\n"
+       "survivors = [k for k in all_pids\n"
+       "             if subprocess.run(['kill', '-0', str(k)]).returncode == 0]\n"
+       "print('SEEN', len(all_pids))\n"
+       "print('LEFTOVER', len(survivors))\n"
        "sys.exit(0)\n"))
     (def py-path (string tmp "/shellint.py"))
     (u/write-file py-path py)
@@ -586,6 +593,9 @@
     (t/ok (< (num d1) 5) (string "/quit during '!' took " d1))
     (t/ok (< (num d2) 5) (string "Ctrl+C during '!' took " d2))
     (t/ok (< (num d3) 5) (string "Ctrl+C in --shell took " d3))
+    (def leftovers-seen (field "SEEN"))
+    (t/ok (> (or (scan-number (string/trim (first (u/lines leftovers-seen)))) 0) 0)
+          "the runs must have had live children to check")
     (def leftover (field "LEFTOVER"))
     (t/eq "0" leftover
           (string "no tool child may survive; survivors=" leftover
