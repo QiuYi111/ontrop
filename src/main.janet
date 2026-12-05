@@ -40,7 +40,7 @@
 (import ./mods/frontends/cli :as fe-cli)
 (import ./mods/frontends/jsonrpc :as fe-json)
 
-(def VERSION "0.7.3")
+(def VERSION "0.7.4")
 
 (defmacro- register-mods! [& pairs]
   (def env (curenv))
