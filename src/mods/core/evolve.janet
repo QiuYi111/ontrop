@@ -3,7 +3,6 @@
 (import ../../kernel/json :as json)
 (import ../../kernel/core :as core)
 (import ../../kernel/effects :as effects)
-(import ../../kernel/sources :as sources)
 (import ../../kernel/mods :as mods)
 (import ./session :as session)
 (import ./agent-loop :as agent-loop)
@@ -123,12 +122,6 @@
   (def passed (count |($ :ok) results))
   @{:pass (= passed (length results)) :passed passed :total (length results) :results results})
 
-(defn- default-mod-name [target]
-  (def base (last (string/split "/" target)))
-  (string "patch-" (if (string/has-suffix? ".janet" base)
-                     (string/slice base 0 (- (length base) 6))
-                     base)))
-
 (defn- apply-patch [src old new]
   (unless (string/find old src)
     (error "old text not found in target source"))
@@ -139,25 +132,16 @@
 
 (defn- resolve-source [args mname]
   (cond
+    (args :target)
+    (error (string "evolve no longer accepts :target; it never patched a built-in"
+                   " module. Use advice!/intercept for built-in behaviour, or"
+                   " :name + :source/:path/:old/:new for a user mod"))
     (args :source) (args :source)
     (args :path)
     (let [fp (u/expand-home (args :path))
           src (u/read-file fp)]
       (unless src (error (string "no such file: " fp)))
       src)
-    (args :target)
-    (do
-      (def target (args :target))
-      (def cur-path (mods/mod-path mname))
-      (var base (if (= :file (os/stat cur-path :mode))
-                  (u/read-file cur-path)
-                  (sources/read target)))
-      (if-let [edits (args :edits)]
-        (each e edits (set base (apply-patch base (e :old) (e :new))))
-        (if (and (args :old) (args :new))
-          (set base (apply-patch base (args :old) (args :new)))
-          (error "evolve with :target requires :old/:new or :edits")))
-      base)
     (or (args :edits) (and (args :old) (args :new)))
     (do
       (def cur-path (mods/mod-path mname))
@@ -173,7 +157,7 @@
       (def src (u/read-file cur-path))
       (unless src (error (string "evolve needs :source, :path, or an existing mod at " cur-path)))
       src)
-    (error "evolve requires :source, :path, :target + :old/:new, or existing :name")))
+    (error "evolve requires :source, :path, or an existing mod :name")))
 
 (defn init! [ctx]
   (let [caps (or (u/get-in ctx [:state :sandbox-caps])
@@ -183,12 +167,11 @@
 
   (core/reg/add! ctx :tools
                  {:name "evolve"
-                  :description "Save & hot-load a Janet mod into ~/.ontrop/mods/<name>.janet (survives restarts). Accepts {:name :source}, {:name :path} (load from file), {:name} (reload edited mod), {:name :old :new} (patch mod in place), or {:target :old :new} (patch embedded source), plus optional {:test \"...\"} assertion."
+                  :description "Create or iterate a standalone user mod at ~/.ontrop/mods/<name>.janet (survives restarts). Accepts {:name :source}, {:name :path} (load from file), {:name} (reload edited mod), or {:name :old :new} / {:name :edits [...]} (patch that user mod in place), plus optional {:test \"...\"} assertion. Built-in behaviour is never patched here: use advice!/intercept for that."
                   :parameters {:type "object"
                                :properties {:name {:type "string"}
                                             :source {:type "string"}
                                             :path {:type "string"}
-                                            :target {:type "string"}
                                             :old {:type "string"}
                                             :new {:type "string"}
                                             :edits {:type "array"}
@@ -198,7 +181,6 @@
                                :required @[]}
                   :fn (fn [args c]
                         (def mname (or (args :name)
-                                       (when (args :target) (default-mod-name (args :target)))
                                        (when (args :path)
                                          (let [b (last (string/split "/" (args :path)))]
                                            (if (string/has-suffix? ".janet" b)
@@ -206,8 +188,7 @@
                                              b)))
                                        (string "mod-" (os/time))))
                         (def src (resolve-source args mname))
-                        (def res (table/clone (mods/save-mod! c mname src {:test (args :test)
-                                                                           :current-file (args :target)})))
+                        (def res (table/clone (mods/save-mod! c mname src {:test (args :test)})))
                         (when (and (res :ok) (args :verify))
                           (def ev (evaluate c))
                           (put res :eval ev)

@@ -155,19 +155,31 @@
     (= (or (args :mode) "exact") "peg") (edit-peg path content old new)
     :else (edit-exact path content old new (args :all))))
 
-(defn- read-until-eof [pipe deadline]
+(defn- read-until-eof
+  "Drain `pipe` until EOF or `deadline`. Reads are sliced to `slice` seconds so
+  `cancelled?` can interrupt a command that would otherwise hold the REPL for
+  its whole timeout (exit must not wait on a live child)."
+  [pipe deadline &opt cancelled? slice]
   (def out (buffer/new 4096))
   (var timed-out false)
+  (var cancelled false)
   (var running true)
+  (def slice (or slice 0.1))
   (while running
-    (def remaining (max 0.001 (- deadline (os/time))))
-    (def r (protect (ev/read pipe 8192 nil remaining)))
-    (cond
-      (not (r 0)) (do (set timed-out true) (set running false))
-      (nil? (r 1)) (set running false)
-      (when (< (length out) (* max-output 2))
-        (buffer/push-string out (r 1)))))
-  [(string out) timed-out])
+    (when (and cancelled? (cancelled?))
+      (set cancelled true)
+      (set running false))
+    (when running
+      (def remaining (max 0.001 (- deadline (os/time))))
+      (def r (protect (ev/read pipe 8192 nil (min remaining slice))))
+      (cond
+        (not (r 0)) (if (>= (os/time) deadline)
+                      (do (set timed-out true) (set running false))
+                      nil)
+        (nil? (r 1)) (set running false)
+        (when (< (length out) (* max-output 2))
+          (buffer/push-string out (r 1))))))
+  [(string out) timed-out cancelled])
 
 (defn bash-fn [args ctx]
   (def cmd (args :command))
@@ -185,16 +197,19 @@
           (def procs (u/get-in ctx [:state :active-procs]))
           (when procs (put procs proc true))
           (def deadline (+ (os/time) timeout))
-          (def [output timed-out] (read-until-eof (proc :out) deadline))
-          (when timed-out (protect (os/proc-kill proc true)))
+          (def [output timed-out cancelled]
+            (read-until-eof (proc :out) deadline
+                            (fn [] (u/get-in ctx [:state :cancelled]))))
+          (when (or timed-out cancelled) (protect (os/proc-kill proc true)))
           (def code (protect (os/proc-wait proc)))
           (when procs (put procs proc nil))
           (def text
             (string (if timed-out "timed out\n" "")
                     "exit: " (if (code 0) (code 1) "?") "\n"
                     (clip output)))
-          (if timed-out
-            (merge (err text) {:timeout true})
+          (cond
+            cancelled (merge (err (string "cancelled\n" text)) {:cancelled true})
+            timed-out (merge (err text) {:timeout true})
             text))))))
 
 (defn- walk-files [path depth acc]

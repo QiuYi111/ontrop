@@ -189,8 +189,8 @@
     (t/eq 0 rc)
     (t/ok (string/find "Janet-native self-evolving agent" out))
     (t/ok (string/find "=> 42" out))
-    (t/ok (string/find "verbose tool output on" out))
-    (t/ok (string/find "verbose tool output off" out))
+    (t/ok (string/find "tool output folded (Ctrl+O to expand)" out))
+    (t/ok (string/find "tool output expanded (Ctrl+O to fold)" out))
     (t/ok (string/find "bye" out))
     (t/eq nil (string/find "nil called with" out))
     (t/eq nil (string/find "repl error:" out))
@@ -298,5 +298,309 @@
     (t/eq 0 (head :cursor))
     (t/ok (string/has-suffix? "…" (head :text)))
     (t/ok (< (length (head :text)) 1000) (string "head window wrote " (length (head :text)) " bytes"))))
+
+(t/test "Ctrl+O toggles one tool output both ways, incl. struct-backed state"
+  (fn []
+    (def tmp (string "/tmp/ontrop-ctrlo-e2e-" (os/time) "-" (math/floor (* 100000 (math/random)))))
+    (setdyn :ontrop/mods-dir (string tmp "/mods"))
+    (setdyn :ontrop/session-dir (string tmp "/sessions"))
+    (def ctx (app/make-runtime {:profile :repl :overrides @{:provider :mock :color false} :safe true}))
+
+    (def st @{:busy false :status nil :quiet true :outputs @[] :tool-t0 nil :t0 (os/time) :ctx ctx})
+    (put (ctx :state) :repl/state st)
+    (put (ctx :state) :tool-outputs (st :outputs))
+
+    (def ctrl-o ((some |(when (= :ctrl-o ($ :key)) $) (core/reg/list ctx :repl/keys)) :fn))
+    (defn tool-end! [content]
+      (core/dispatch ctx :ui/tool-end
+                     {:name "bash" :result {:content content :is-error false}})
+      (last (st :outputs)))
+
+    # bash with >2 body lines folds: preview 2 lines, rest counted.
+    (def body (string/join (map |(string "line-" $) (range 0 20)) "\n"))
+    (core/dispatch ctx :ui/tool-start {:name "bash" :arguments @{:command "x"}})
+    (def item (tool-end! (string body "\nexit: 0\n")))
+    (t/eq false (item :expanded) "starts folded")
+    (t/ok (> (item :folded) 0) "fold count recorded")
+
+    (t/eq :handled (ctrl-o nil ctx))
+    (t/eq true (item :expanded) "Ctrl+O expands")
+    (t/eq true (u/get-in ctx [:state :repl/verbose-tools]))
+
+    (t/eq :handled (ctrl-o nil ctx))
+    (t/eq false (item :expanded) "Ctrl+O folds back")
+    (t/eq false (u/get-in ctx [:state :repl/verbose-tools]))
+
+    # A struct item (restored image / hand-built state) must not panic.
+    (array/push (st :outputs) {:id 999 :name "bash" :content body :preview @[] :folded 3 :expanded false})
+    (def err (protect (ctrl-o nil ctx)))
+    (t/eq true (err 0) (string "no error, got: " (err 1)))
+    (def struct-item (last (st :outputs)))
+    (t/eq true (struct-item :expanded) "struct item toggled")
+    (t/eq nil (string/find "expected array, table or buffer" (string (err 1))))
+
+    (core/dispose! :repl/markdown)
+    (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
+
+(t/test "quitting during an in-flight turn kills the running tool child"
+  (fn []
+    (def tmp (string "/tmp/ontrop-quit-e2e-" (os/time) "-" (math/floor (* 100000 (math/random)))))
+    (u/ensure-dir tmp)
+    (u/ensure-dir (string tmp "/mods"))
+    (u/ensure-dir (string tmp "/sessions"))
+    # The mock turn parks inside `bash sleep 120`. Quitting must kill that
+    # child, otherwise `janet_loop` waits for the fiber for the whole timeout
+    # (a live curl behaves exactly the same way).
+    (def script (string tmp "/script.janet"))
+    (u/write-file script
+                  (string "@[{:content \"\"\n"
+                          "   :tool-calls @[{:id \"c1\" :name \"bash\"\n"
+                          "                  :arguments @{:command \"sleep 120\" :timeout 120}}]}\n"
+                          "  {:content \"done\"}]\n"))
+    (def bin (if (os/stat "./build/ontrop" :mode)
+               (string "./build/ontrop --provider mock --no-setup --safe --script "
+                       (u/sh-quote script))
+               (string ".build/janet-1.43.1/build/janet src/main.janet --provider mock"
+                       " --no-setup --safe --script " (u/sh-quote script))))
+    (def py
+      (string
+       "import os, pty, select, subprocess, sys, time, fcntl, termios, struct\n"
+       "master, slave = pty.openpty()\n"
+       "fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 100, 0, 0))\n"
+       "env = dict(os.environ)\n"
+       "env['HOME'] = " (string/format "%q" tmp) "\n"
+       "env['ONTROP_NO_SETUP'] = '1'\n"
+       "p = subprocess.Popen(['/bin/sh', '-c', " (string/format "%q" bin) "], stdin=slave,"
+       " stdout=slave, stderr=slave, env=env, close_fds=True)\n"
+       "os.close(slave)\n"
+       "seen = bytearray()\n"
+       "def drain(dur=0.1):\n"
+       "    end = time.time() + dur\n"
+       "    while time.time() < end:\n"
+       "        r, _, _ = select.select([master], [], [], 0.02)\n"
+       "        if master in r:\n"
+       "            try:\n"
+       "                chunk = os.read(master, 4096)\n"
+       "                if not chunk: return False\n"
+       "                seen.extend(chunk)\n"
+       "            except OSError: return False\n"
+       "    return True\n"
+       "drain(0.8)\n"
+       "os.write(master, b'run it\\r')\n"
+       "# Wait until the tool call is genuinely in flight before quitting.\n"
+       "inflight = False\n"
+       "deadline = time.time() + 10\n"
+       "while time.time() < deadline and not inflight:\n"
+       "    drain(0.1)\n"
+       "    inflight = b'sleep 120' in seen\n"
+       "print('INFLIGHT', inflight)\n"
+       "# Snapshot this run's descendants *now*: after the quit, an orphan has\n"
+       "# been reparented to PID 1 and is no longer reachable from p.pid.\n"
+       "def tree(root):\n"
+       "    out, todo = set(), [root]\n"
+       "    while todo:\n"
+       "        cur = todo.pop()\n"
+       "        kids = subprocess.run(['/bin/sh', '-c', 'pgrep -P %d' % cur],\n"
+       "                              capture_output=True, text=True).stdout.split()\n"
+       "        for k in kids:\n"
+       "            k = int(k)\n"
+       "            if k not in out:\n"
+       "                out.add(k); todo.append(k)\n"
+       "    return out\n"
+       "kids = tree(p.pid)\n"
+       "print('DESCENDANTS', len(kids))\n"
+       "t0 = time.time()\n"
+       "os.write(master, b'/quit\\r')\n"
+       "# Keep draining: a full pty buffer would block the child before it exits.\n"
+       "while p.poll() is None and time.time() - t0 < 15:\n"
+       "    drain(0.05)\n"
+       "print('ELAPSED %.2f' % (time.time() - t0))\n"
+       "print('RC', p.poll())\n"
+       "time.sleep(0.5)\n"
+       "alive = [k for k in kids\n"
+       "         if subprocess.run(['/bin/sh', '-c', 'kill -0 %d 2>/dev/null' % k]).returncode == 0]\n"
+       "print('ORPHANS', len(alive))\n"
+       "if p.poll() is None: p.kill()\n"
+       "sys.exit(0)\n"))
+    (def py-path (string tmp "/quit_test.py"))
+    (u/write-file py-path py)
+    (def proc (os/spawn ["python3" py-path] :p {:out :pipe :err :out}))
+    (def buf @"")
+    (while true
+      (def chunk (protect (ev/read (proc :out) 4096 nil 60)))
+      (if (or (not (chunk 0)) (nil? (chunk 1))) (break)
+        (buffer/push-string buf (chunk 1))))
+    (os/proc-wait proc)
+    (def out (string buf))
+    (t/ok (string/find "INFLIGHT True" out)
+          (string "the tool call never reached the in-flight state: " (u/one-line out 300)))
+    (def m (string/find "ELAPSED " out))
+    (t/ok m "measured elapsed time")
+    (def elapsed (if m (or (scan-number (first (u/lines (string/slice out (+ m 8))))) 99) 99))
+    (t/ok (< elapsed 6) (string "exit took " elapsed "s; the in-flight tool child must be killed"))
+    (def dm (string/find "DESCENDANTS " out))
+    (t/ok dm "the in-flight run had descendants to measure")
+    (def ndesc (if dm (or (scan-number (first (u/lines (string/slice out (+ dm 12))))) 0) 0))
+    (t/ok (> ndesc 0) (string "expected a live child tree, saw " ndesc " descendants"))
+    (def om (string/find "ORPHANS " out))
+    (t/ok om "measured surviving children")
+    (def orphans (if om (or (scan-number (first (u/lines (string/slice out (+ om 8))))) 99) 99))
+    (t/eq 0 orphans "the tool's grandchildren must not survive the quit")
+    (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
+
+(t/test "kill-child-tree reaches grandchildren, not just direct children"
+  (fn []
+    # Linux keeps `sh -c "cd X && cmd"` as two processes; macOS usually execs
+    # the shell away. A one-level kill leaves the real command orphaned, which
+    # is why this only failed on CI.
+    (def p (os/spawn ["/bin/sh" "-c" "/bin/sh -c \"sleep 45; true\"; true"]
+                     :p {:out :pipe :err :out}))
+    (ev/sleep 0.4)
+    (def victims @[])
+    # os/execute drops stdout, so read pgrep through a pipe.
+    (defn kids-of [pid]
+      (def sp (os/spawn ["/bin/sh" "-c" (string "pgrep -P " pid " || true")]
+                        :p {:out :pipe :err :out}))
+      (def buf @"")
+      (while true
+        (def chunk (ev/read (sp :out) 4096))
+        (if (nil? chunk) (break) (buffer/push-string buf chunk)))
+      (os/proc-wait sp)
+      (filter |(not (empty? $)) (string/split "\n" (string buf))))
+    (def todo2 @[(p :pid)])
+    (while (> (length todo2) 0)
+      (def cur (array/pop todo2))
+      (each k (kids-of cur)
+        (def n (scan-number k))
+        (when n
+          (array/push victims n)
+          (array/push todo2 n))))
+    (t/ok (> (length victims) 1)
+          (string "expected a multi-level tree, saw " (length victims)))
+    (repl/kill-child-tree p)
+    (ev/sleep 0.5)
+    (def alive @[])
+    (each v victims
+      (def r (protect (os/execute ["/bin/sh" "-c" (string "kill -0 " v)] :p)))
+      (when (and (r 0) (= 0 (r 1))) (array/push alive v)))
+    (t/eq @[] alive "every descendant must die, not only the direct child")
+    (protect (os/execute ["/bin/sh" "-c" "pkill -9 -f 'sleep 45'"] :p))))
+
+(t/test "shell command yields to Ctrl+C, /quit and type-ahead (--shell and !)"
+  (fn []
+    (def tmp (string "/tmp/ontrop-shellint-e2e-" (os/time) "-" (math/floor (* 100000 (math/random)))))
+    (u/ensure-dir tmp)
+    (u/ensure-dir (string tmp "/mods"))
+    (u/ensure-dir (string tmp "/sessions"))
+    (def bin (if (os/stat "./build/ontrop" :mode)
+               "./build/ontrop --provider mock --no-setup --safe"
+               ".build/janet-1.43.1/build/janet src/main.janet --provider mock --no-setup --safe"))
+    (def py
+      (string
+       "import os, pty, select, subprocess, sys, time, fcntl, termios, struct\n"
+       "master, slave = pty.openpty()\n"
+       "fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 110, 0, 0))\n"
+       "env = dict(os.environ); env['HOME'] = " (string/format "%q" tmp) "; env['ONTROP_NO_SETUP'] = '1'\n"
+       "out = bytearray()\n"
+       "def drain(d):\n"
+       "    end = time.time() + d\n"
+       "    while time.time() < end:\n"
+       "        r, _, _ = select.select([master], [], [], 0.02)\n"
+       "        if master in r:\n"
+       "            try: c = os.read(master, 65536)\n"
+       "            except OSError: return\n"
+       "            if not c: return\n"
+       "            out.extend(c)\n"
+       "all_pids = set()\n"
+       "def children(root):\n"
+       "    # pgrep(1) directly, not via /bin/sh: on Linux /bin/sh keeps a child\n"
+       "    # shell around, so a shell-based walk counts its own helper.\n"
+       "    r = subprocess.run(['pgrep', '-P', str(root)], capture_output=True, text=True)\n"
+       "    return [int(k) for k in r.stdout.split()]\n"
+       "def snapshot():\n"
+       "    seen, todo = set(), [os.getpid()]\n"
+       "    while todo:\n"
+       "        cur = todo.pop()\n"
+       "        for k in children(cur):\n"
+       "            if k not in seen and k != cur:\n"
+       "                seen.add(k); todo.append(k)\n"
+       "    return seen\n"
+       "def run(mode, keys, wait):\n"
+       "    global master, slave\n"
+       "    master, slave = pty.openpty()\n"
+       "    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 110, 0, 0))\n"
+       "    args = ['/bin/sh', '-c', " (string/format "%q" bin) " + (' --shell' if mode else '')]\n"
+       "    p = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=slave,\n"
+       "                         env=env, cwd=" (string/format "%q" (os/cwd)) ", close_fds=True)\n"
+       "    os.close(slave); drain(1.5)\n"
+       "    for k in keys:\n"
+       "        os.write(master, k); drain(wait)\n"
+       "    # Remember the live subtree while it exists; after the quit it is\n"
+       "    # either dead or reparented to PID 1 and unreachable from here.\n"
+       "    all_pids.update(snapshot())\n"
+       "    t0 = time.time()\n"
+       "    if p.poll() is None:\n"
+       "        try: os.write(master, b'/quit\\r')\n"
+       "        except OSError: pass\n"
+       "    while p.poll() is None and time.time() - t0 < 8: drain(0.05)\n"
+       "    el = time.time() - t0\n"
+       "    hung = p.poll() is None\n"
+       "    if hung: p.kill()\n"
+       "    drain(0.2); os.close(master)\n"
+       "    return el, hung\n"
+       "el0, h0 = run(False, [b'! echo hi\\r'], 0.6)             # plain command\n"
+       "el4, h4 = run(True, [b'echo %d\\r' % i for i in range(6)], 0.35)\n"
+       "el1, h1 = run(False, [b'! sleep 120\\r'], 0.6)          # /quit during '!'\n"
+       "el2, h2 = run(False, [b'! sleep 120\\r', b'\\x03'], 0.6)  # Ctrl+C during '!'\n"
+       "el3, h3 = run(True, [b'sleep 120\\r', b'\\x03'], 0.6)    # Ctrl+C in --shell\n"
+       "print('PLAIN_BANG %.2f %s' % (el0, h0))\n"
+       "print('SIX_CMDS %.2f %s' % (el4, h4))\n"
+       "print('QUIT_SHELL %.2f %s' % (el1, h1))\n"
+       "print('CTRLC_BANG %.2f %s' % (el2, h2))\n"
+       "print('CTRLC_ESHELL %.2f %s' % (el3, h3))\n"
+       "time.sleep(0.5)\n"
+       "survivors = [k for k in all_pids\n"
+       "             if subprocess.run(['kill', '-0', str(k)]).returncode == 0]\n"
+       "print('SEEN', len(all_pids))\n"
+       "print('LEFTOVER', len(survivors))\n"
+       "sys.exit(0)\n"))
+    (def py-path (string tmp "/shellint.py"))
+    (u/write-file py-path py)
+    (def proc (os/spawn ["python3" py-path] :p {:out :pipe :err :out}))
+    (def buf @"")
+    (while true
+      (def chunk (protect (ev/read (proc :out) 4096 nil 60)))
+      (if (or (not (chunk 0)) (nil? (chunk 1))) (break)
+        (buffer/push-string buf (chunk 1))))
+    (os/proc-wait proc)
+    (def out (string buf))
+    (defn field [tag]
+      (def m (string/find (string tag " ") out))
+      (if m (first (u/lines (string/slice out (+ m (length tag) 1)))) ""))
+    # Each case must exit quickly and not hang.
+    (each [tag label] [["PLAIN_BANG" "plain '! echo hi' then /quit"]
+                       ["SIX_CMDS" "six --shell commands then /quit"]
+                       ["QUIT_SHELL" "/quit during '!'"]
+                       ["CTRLC_BANG" "Ctrl+C during '!'"]
+                       ["CTRLC_ESHELL" "Ctrl+C during --shell command"]]
+      (t/ok (string/find tag out) (string label ": case did not run"))
+      (t/ok (nil? (string/find "True" (field tag))) (string label ": hung instead of exiting")))
+    (def d0 (field "PLAIN_BANG")) (def d4 (field "SIX_CMDS"))
+    (def d1 (field "QUIT_SHELL")) (def d2 (field "CTRLC_BANG")) (def d3 (field "CTRLC_ESHELL"))
+    (defn num [s] (or (scan-number (first (string/split " " (string/trim s)))) 99))
+    (t/ok (< (num d0) 5) (string "plain '!' took " d0))
+    (t/ok (< (num d4) 5) (string "six commands took " d4))
+    (t/ok (< (num d1) 5) (string "/quit during '!' took " d1))
+    (t/ok (< (num d2) 5) (string "Ctrl+C during '!' took " d2))
+    (t/ok (< (num d3) 5) (string "Ctrl+C in --shell took " d3))
+    (def leftovers-seen (field "SEEN"))
+    (t/ok (> (or (scan-number (string/trim (first (u/lines leftovers-seen)))) 0) 0)
+          "the runs must have had live children to check")
+    (def leftover (field "LEFTOVER"))
+    (t/eq "0" leftover
+          (string "no tool child may survive; survivors=" leftover
+                  " cases: PLAIN=" d0 " SIX=" d4 " QUIT=" d1
+                  " BANG=" d2 " ESHELL=" d3))
+    (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
 
 (t/run "e2e-repl")

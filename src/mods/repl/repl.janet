@@ -43,6 +43,32 @@
       (and (nil? arg1) (truthy? (string/find (string "|" base "|") "|python|python3|node|janet|")))
       (and (= base "git") (or (= arg1 "commit") (truthy? (string/find " -i" cmd)) (truthy? (string/find " -p" cmd))))))
 
+(defn kill-child-tree
+  "Kill `proc` and every descendant."
+  [proc]
+  # os/proc-kill signals only the direct child, and pkill -P is not recursive
+  # either. That is not enough: on Linux `sh -c "cd X && cmd"` keeps a shell
+  # *and* the real command (two levels), so the grandchild gets reparented to
+  # PID 1 and keeps running. macOS usually execs the shell away, which hides
+  # the bug and is why this only failed on CI.
+  #
+  # Collect the whole subtree first, while the parent links still exist, then
+  # signal it and finally the process itself.
+  (def pid (proc :pid))
+  (when pid
+    (def script
+      (string "( c() { for k in $(pgrep -P $1 2>/dev/null); do c $k; echo $k; done; }; "
+              "for v in $(c " pid "); do kill -9 $v 2>/dev/null; done; "
+              "kill -9 " pid " 2>/dev/null)"))
+    (protect (os/execute ["/bin/sh" "-c" script] :p)))
+  (protect (os/proc-kill proc true)))
+
+(defn quit-command?
+  "True when the keys typed while a shell command ran spell a quit command."
+  [keys]
+  (def txt (string/trim (apply string (filter |(string? $) keys))))
+  (truthy? (some |(= txt $) @["/quit" "/q" "/exit" "bye" "exit"])))
+
 (defn run-repl [c o]
   (when (and (driver/tty?)
              (not (o :no-setup))
@@ -168,6 +194,87 @@
   (put st :tty? tty?)
   (var inp nil)
 
+  (def- max-shell-output (* 2 1024 1024))
+
+  (defn- run-shell-stream
+    "Run `sh-cmd` while still serving the keyboard.
+
+    `shell-run` used to block the read loop inside one `ev/read` of up to 120s,
+    so Ctrl+C and `/quit` typed during the command sat unread in the pty buffer
+    and the process looked hung until the command finished. Here the pipe is
+    read in short slices and the key channel is polled between them:
+
+    - Ctrl+C kills the whole child tree and returns `:cancelled`.
+    - A quit command kills it too and returns `:quit` so the REPL can exit.
+    - Any other key is replayed after the command, so type-ahead still works.
+    "
+    [ch c sh-cmd]
+    (def r (protect (os/spawn ["/bin/sh" "-c" sh-cmd] :p {:out :pipe :err :out})))
+    (unless (r 0)
+      (break {:code 1 :out (string "spawn failed: " (r 1)) :cancelled false :quit false}))
+    (def proc (r 1))
+    (def procs (u/get-in c [:state :active-procs]))
+    (when procs (put procs proc true))
+    (def out @"")
+    (var cancelled false)
+    (var quit? false)
+    (def pending @[])
+    (def slice 0.05)
+    (var running true)
+    (var eof false)
+    
+    (while running
+      # 1. Drain whatever the child has produced so far.
+      (var more true)
+      (var got-data false)
+      (while more
+        (def read (protect (ev/read (proc :out) 4096 nil 0.001)))
+        (cond
+          (not (read 0)) (set more false)                 # timed out: no data
+          (nil? (read 1)) (do (set more false) (set eof true))  # EOF: child is done
+          (do (set got-data true)
+              (when (< (length out) max-shell-output)
+                (buffer/push-string out (read 1))))))
+      # 2. Serve pending keys. `ev/count` is a non-blocking peek, so this
+      #    needs no timer fiber: a per-slice `ev/go` timer leaks a fiber per
+      #    key poll and those fibers keep `janet_loop` alive forever, which is
+      #    exactly the "quit hangs" bug this function exists to fix.
+      # `ev/count` is a cheap non-blocking peek; `ev/take` on an empty channel
+      # blocks forever, so it is only called while count says a value exists.
+      (var keys-left (ev/count ch))
+      (while (> keys-left 0)
+        (def key (ev/take ch))
+        (-- keys-left)
+        (cond
+          (= key :ctrl-c) (do (kill-child-tree proc) (set cancelled true) (set running false))
+          (or (= key :eof) (nil? key)) (do (kill-child-tree proc) (set cancelled true) (set running false))
+          (do (array/push pending key)
+              (when (quit-command? pending)
+                (kill-child-tree proc) (set quit? true) (set running false))))
+        (when (not running) (set keys-left 0)))
+      # The child closed its pipe: the command is done, stop polling.
+      (when eof (set running false))
+      (when (and running (not got-data)) (ev/sleep slice)))
+    # Flush what is left, then reap.
+    (var more true)
+    (while more
+      (def read (protect (ev/read (proc :out) 4096 nil 0.2)))
+      (cond
+        (not (read 0)) (set more false)
+        (nil? (read 1)) (set more false)
+        (when (< (length out) max-shell-output) (buffer/push-string out (read 1)))))
+    (def code (protect (os/proc-wait proc)))
+    (when procs (put procs proc nil))
+    # Hand back buffered keys without blocking on a full channel.
+    (each k pending
+      (when (< (ev/count ch) (ev/capacity ch))
+        (protect (ev/give ch k))))
+    
+    {:code (if (code 0) (code 1) 137)
+     :out (string out)
+     :cancelled cancelled
+     :quit quit?})
+
   (defn shell-run [cmd &opt opts]
     (editor/erase! ed*)
     (def cwd (or (u/get-in c [:config :cwd]) (os/cwd)))
@@ -189,14 +296,10 @@
           (driver/ensure-width)
           (set inp (driver/start-input ch))))
       (do
-        (def p (os/spawn ["/bin/sh" "-c" sh-cmd] :p {:out :pipe :err :out}))
-        (def out @"")
-        (while true
-          (def chunk (protect (ev/read (p :out) 4096 nil 120)))
-          (if (or (not (chunk 0)) (nil? (chunk 1))) (break)
-            (buffer/push-string out (chunk 1))))
-        (set code (os/proc-wait p))
-        (set text (string out))
+        (def run (run-shell-stream ch c sh-cmd))
+        (set code (run :code))
+        (set text (run :out))
+        (when (run :quit) (put st :quit true))
         (put (c :state) :last-shell text)
         (when (> (length text) 0)
           (theme/write (string (theme/dim text)))
@@ -208,6 +311,31 @@
       (theme/line (theme/red (string "  ✗ exit " code))))
     (editor/render! ed*)
     {:code code :out text :cmd cmd})
+
+  (defn abort-inflight!
+    "Cancel the running turn and kill its child processes (`curl`, tools).
+    Exit paths must call this: the REPL loop returns at `:quit`, but
+    `janet_loop` only finishes once every fiber is done, so a turn parked in a
+    blocking `ev/read` on a child's pipe would hold the process for the whole
+    tool timeout (1-2 minutes) after `bye`.
+
+    Only an interactive quit cancels: a piped script (`ontrop < script`) sends
+    its whole stdin at once, so the turn is still running when the last line is
+    read. There the old drain-the-turn behaviour is the intended one."
+    []
+    # Kill the child trees *before* the cancel flag is visible. The bash tool
+    # reacts to `:cancelled` by killing its own direct child, which reparents
+    # the grandchildren to PID 1 and makes any parent-link walk miss them.
+    (when-let [procs (u/get-in c [:state :active-procs])]
+      (eachp [proc _] procs
+        (kill-child-tree proc)))
+    (put (c :state) :cancelled true)
+    (when (core/handled? c :llm/abort)
+      (protect (core/dispatch c :llm/abort @{})))
+    (put st :busy false)
+    (put st :status nil)
+    (put (c :state) :busy false)
+    true)
 
   (defn start-turn [text]
     (put st :busy true)
@@ -291,19 +419,19 @@
               (= action :cancel) (do
                                    (if (st :busy)
                                      (do
-                                       (put (c :state) :cancelled true)
-                                       (when (core/handled? c :llm/abort)
-                                         (protect (core/dispatch c :llm/abort @{})))
+                                       (abort-inflight!)
                                        (print-line! (theme/dim "  cancel requested")))
                                      (print-line! (theme/dim "  ^C")))
                                    (editor/render! ed*))
               :else (editor/render! ed*))))))
     ([e f]
      (put st :quit true)
+     (when tty? (protect (abort-inflight!)))
      (driver/restore!)
      (eprint "repl error: " e)
      (each fr (debug/stacktrace f 20) (eprint "  " fr))))
   (put st :quit true)
+  (when tty? (abort-inflight!))
   (put st :handlers nil)
   (editor/save-history! ed* (paths/history))
   (driver/restore!)

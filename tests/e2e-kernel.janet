@@ -30,7 +30,11 @@
 
     (core/dispose! :s2)
     (t/eq nil (core/reg/get ctx :tools "t"))
-    (t/eq nil (core/reg/get ctx :commands "cmd"))))
+    (t/eq nil (core/reg/get ctx :commands "cmd"))
+
+    # Last base is gone: the symbol must be unbound, not a ghost closure.
+    (t/raises (fn [] (core/call 'calc [10])) "undefined defun")
+    (t/eq nil (find |(= $ 'calc) (core/list-fns)) "calc dropped from list-fns")))
 
 (t/test "defun + advice! + revert! hot-swap live callers without recompile"
   (fn []
@@ -153,5 +157,35 @@
     (core/live-fn-set! cell print)
     (t/eq false (first (protect (fiber/new cell))))
     (core/dispose! :fiber-cfun)))
+
+(t/test "live-fn-set! nil unbinds a cell; a later defun revives the same call site"
+  (fn []
+    (core/dispose! :ghost)
+    (core/scope :ghost
+      (core/defun ghost [x] (+ x 1)))
+    (defn caller-ghost [x] (core/call 'ghost [x]))
+    (t/eq 3 (caller-ghost 2))
+    (def cell (get (core/fn-bindings) 'ghost))
+    (t/ok cell "defun published a cell")
+
+    # Unbind through the raw C entry point: legal, and calls must panic.
+    (t/eq nil (core/live-fn-set! cell nil))
+    (t/raises (fn [] (core/call 'ghost [1])) "undefined defun")
+
+    # Rebinding the same cell revives it without a new lookup.
+    (core/live-fn-set! cell (fn [x] (* x 10)))
+    (t/eq 20 (caller-ghost 2) "call site sees the new implementation")
+
+    # dispose! of the last base drops the symbol entirely.
+    (core/dispose! :ghost)
+    (t/raises (fn [] (caller-ghost 2)) "undefined defun")
+    (t/eq nil (find |(= $ 'ghost) (core/list-fns)) "ghost dropped from list-fns")
+
+    # A later defun of the same symbol revives existing call sites.
+    (core/scope :ghost2
+      (core/defun ghost [x] (+ x 100)))
+    (t/eq 102 (caller-ghost 2) "old closure revived by re-defun")
+    (t/ok (find |(= $ 'ghost) (core/list-fns)) "ghost listed again")
+    (core/dispose! :ghost2)))
 
 (t/run "e2e-kernel")
