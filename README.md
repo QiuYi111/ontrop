@@ -1,17 +1,14 @@
 ![ontrop](images/ascii-art-text.png)
 
-```text
-Every sufficiently complicated TypeScript coding agent contains an ad-hoc,
-informally-specified, 200 MB reimplementation of half of Lisp.
+English | [简体中文](README.zh-CN.md)
 
-ontrop skips the middleman.
-```
+A weekend toy that turned into my daily tool: **ontrop**, a sub-1 MiB self-modifying coding agent harness built in Janet Lisp (`0.95 MiB` single binary, with its own source tree packed inside).
 
-A **0.95 MiB** single-binary coding agent built on a lightly patched Janet VM. Starts in **6 ms**, idles at **7 MB RAM**, modifies itself while running without restarting, and snapshots both VM state and `bash` file changes mid-turn.
+Two years ago I was a big Emacs fan. I loved Org-mode and the absurd hackability, but Elisp's quirks and maintenance cost eventually wore me down and I moved to Vim. You know how the story goes next: coding agents showed up, even VS Code started feeling optional, and the old editor wars quietly ended.
 
-<!-- TODO: 放一条 20 秒 MP4/GIF：前 10 秒运行中热改 agent 行为且不重启，后 10 秒 bash 删文件后一条 /restore 全还原 -->
+One day, partly inspired by `pi` and `dsh`, I wondered what would happen if you built an agent harness in a modern Lisp. That became `ontrop`. It has a bit of that Emacs feel, stays in a normal terminal REPL, and starts fast enough (`6.2 ms`) that I now use it as my default shell instead of `zsh`.
 
-I am not trying to out-feature Claude Code. Modern coding agent frameworks spend tens of thousands of lines rebuilding plugin hot-reload, lifecycle middleware, runtime hooks, and undo checkpoints on top of heavy runtimes. This repo is a working experiment in getting all of that natively out of four Lisp primitives in under 1 MiB.
+<!-- TODO: 20s demo GIF/MP4: live-patching the agent mid-session without restarting, then undoing a shell mistake with /restore -->
 
 ## Install
 
@@ -26,20 +23,15 @@ npx ontrop
 curl -fsSL https://raw.githubusercontent.com/QiuYi111/ontrop/main/install.sh | sh
 ```
 
-*(Pick one method so binaries on `PATH` do not shadow each other.)*
+*(Pick one install method so binaries on `PATH` do not shadow each other.)*
 
-## What drops out of a live Lisp runtime
+## What makes it a bit different
 
-| What heavy harnesses bolt on | How `ontrop` does it |
-| :--- | :--- |
-| Plugin API + rebuild/restart | Module-level `defn` compiles to a C live cell (`OntropLiveFn`). Swap or wrap functions with `advice!` at zero restart and negligible call overhead. |
-| Middleware / hook chains | The loop runs as a suspendable Fiber yielding structured effects (`:llm/complete`, `:tool/exec`, `:ui/*`) that any mod can intercept. |
-| Prompt-only `/rewind` (blind to `bash`) | `/snap` freezes the suspended Fiber (~126–240 KB) plus the working tree via a temp-index `git write-tree` (without touching `.git/index` or `HEAD`). |
-| Guessing internals from external docs | The entire `src/` tree is DEFLATE-compressed inside the 0.95 MiB binary and mounted on `module/loaders`. Both you and the model read the exact running code. |
+### 1. Embedded source, live-editable runtime
 
-### 1. Patch the running agent in 6 lines
+The entire `src/` directory is DEFLATE-compressed inside the 0.95 MiB binary and wired into Janet's `module/loaders`. Wherever you drop the executable, both you (`, (source "mods/core/agent-loop.janet")`) and the model can read the exact code currently running.
 
-Context assembly, `AGENTS.md` loading, and `SKILL.md` routing are all live mods. Capping noisy tool outputs mid-session takes 6 lines (`examples/candidates/context-trim.janet`):
+Module-level `defn`s compile into rebindable C cells (`OntropLiveFn`), so plugins and core internals (context assembly, `AGENTS.md` loading, `SKILL.md` routing) can be patched mid-session with zero restart. Capping noisy tool outputs on the fly takes 6 lines (`examples/candidates/context-trim.janet`):
 
 ```janet
 # Intercept :llm/complete live to cap noisy tool outputs before they hit the model
@@ -52,39 +44,41 @@ Context assembly, `AGENTS.md` loading, and `SKILL.md` routing are all live mods.
     (next (merge payload {:messages msgs}))))
 ```
 
-Changes save as plain `.janet` files under `~/.ontrop/mods/`, support scoped trial runs (`:trial/mod`), single-step rollback (`/rollback <name>`), unload (`/disable <name>`), or stock boot (`ontrop --safe`).
+Every change saves as a plain `.janet` file under `~/.ontrop/mods/`. There is an isolated trial runner (`:trial/mod`), though the model still manages to break things now and then. When it does, you can roll back one version (`/rollback <name>`), disable the mod (`/disable <name>`), or boot clean with `ontrop --safe`.
 
-### 2. Rewind `bash` side effects and branch mid-turn
+### 2. Execution-state snapshots and time travel (`/snap` & `/restore`)
 
-Prompt-level undo only reverts chat messages and built-in file edits; if the model runs `rm`, `mv`, or a bad script in `bash`, your workspace stays broken.
+Because the agent loop runs as a suspendable Janet Fiber, snapshots can freeze live execution state rather than only branching chat history.
 
-`/snap [tag]` captures both the suspended Fiber and the working directory right before a tool call. `/restore <name> [redirect...]` restores the workspace and resumes the Fiber without re-running earlier steps, letting you branch a different path in `/tree`. Because unmarshaled Fibers reconnect their live cells to the current process, you can patch a buggy function and `/restore` so subsequent calls from that turn hit the new code. Pass `--auto-snap` to freeze failed turns automatically (`examples/world-time-travel.janet`).
+`/snap [tag]` captures two things right before a tool call: the suspended Fiber stack (~126 KB headless, ~240 KB in REPL) and the current working tree via a temporary-index `git write-tree` (without touching your real `.git/index` or `HEAD`). That keeps the whole scene intact so local shell side effects can be rolled back too.
 
-### 3. Plain terminal stream
+`/restore <name> [redirect...]` restores the workspace and resumes the Fiber without re-running earlier steps, letting you branch a different path in `/tree`. Since unmarshaled Fibers reconnect their live cells to the current process, you can patch a buggy function and `/restore` so subsequent calls use the new code. Pass `--auto-snap` to snapshot failed turns automatically (`examples/world-time-travel.janet`).
 
-`ontrop` writes directly to your terminal instead of taking over the screen, so native scrollback, text selection, and `tmux` work normally.
+### 3. A native terminal REPL that doubles as a shell
+
+`ontrop` stays in your normal terminal stream instead of taking over the full screen, so native scrollback, text selection, and `tmux` work as expected:
 
 - **Plain text**: talk to the model, or steer it while tools are running.
-- **`,expr`**: evaluate Janet inside the live process (inspect state, attach `advice!`, test a hook). Definitions go into a disposable `:eval/rent` scope that `/eval-clear` drops cleanly without restarting.
 - **`!cmd`**: run a shell command and keep its output in context.
+- **`,expr`**: evaluate Janet directly inside the live process (inspect state, attach `advice!`, test a hook). Everything created via `,expr` lives in a disposable `:eval/rent` scope that `/eval-clear` drops cleanly without restarting.
 - **`/command`**: slash commands (`/snap`, `/restore`, `/evolve`, `/rollback`, `/disable`, `/mods`, `/tree`).
-- **`ontrop --shell`**: optional shell-first mode (`examples/shell-first.janet`).
+- **`ontrop --shell`**: shell-first mode (`examples/shell-first.janet`), handy when you mostly want a normal shell and only call the agent occasionally.
 
 ## Measured (0.7.1, macOS arm64)
 
-| Metric | Value |
-| :--- | :--- |
-| Single binary (with compressed `src/` inside) | **0.95 MiB** (`995,408 B`) |
-| Cold start (`ontrop --version`, median of 30) | **6.2 ms** |
-| First REPL prompt (PTY, median of 5) | **31.5 ms** |
-| Idle / peak REPL memory (RSS) | **6.8 MB** / **11.8 MB** |
-| Live cell call vs plain `defn` | **~21 ns** vs **~22 ns** *(within noise)* |
+| Metric                                          | Value                                                   |
+| :---------------------------------------------- | :------------------------------------------------------ |
+| Single binary (with compressed `src/` inside) | **0.95 MiB** (`995,408 B`)                      |
+| Cold start (`ontrop --version`, median of 30) | **6.2 ms**                                        |
+| First REPL prompt (PTY, median of 5)            | **31.5 ms**                                       |
+| Idle / peak REPL memory (RSS)                   | **6.8 MB** / **11.8 MB**                    |
+| Live cell call vs plain `defn`                | **~21 ns** vs **~22 ns** *(within noise)* |
 
 Reproduce offline (no API key needed): `python3 tools/bench.py`
 
 ## Under the hood (and why patch the VM instead of `:redef`?)
 
-The kernel (`src/kernel/core.janet`) is built on four primitives: `scope`/`dispose!` for surgical mod cleanup, `OntropLiveFn` cells + `advice!`, `yield`-based effects, and embedded compressed sources.
+The kernel (`src/kernel/core.janet`) sits on four primitives: `scope`/`dispose!` for clean unloading, `OntropLiveFn` cells + `advice!`, `yield`-based effects, and embedded compressed sources.
 
 ```janet
 (core/advice! 'config/resolve (fn [orig overrides] (merge (orig overrides) {:max-turns 40})))
@@ -94,13 +88,14 @@ The kernel (`src/kernel/core.janet`) is built on four primitives: `scope`/`dispo
 <details>
 <summary><strong>Why a small VM patch instead of standard Janet <code>:redef</code>?</strong></summary>
 
-Standard `:redef` handles direct top-level calls well, but three requirements in `ontrop` pushed us to a small C abstract type (`OntropLiveFn`):
+Standard `:redef` handles direct top-level calls well, but three requirements in `ontrop` led to a small C abstract type (`OntropLiveFn`):
 
 1. **First-class functions in tables/hooks**: `ontrop` stores functions heavily in tool tables (`{:read read-fn}`), hook lists, and callbacks. With `:redef`, evaluating `read-fn` unboxes the ref array immediately, so registries keep holding stale functions after a reload.
 2. **Symbol-based Fiber snapshots across dynamic mods**: On `/restore`, we wanted unmarshaled Fibers to reconnect to live functions (including user mods loaded after boot) without maintaining a dynamic `rreg`/`reg` registry across snapshots. Marshalling `OntropLiveFn` purely by symbol name handles this directly.
 3. **Preserving `yield` and tail calls**: Unwrapping the cell inside `JOP_CALL` and `JOP_TAILCALL` (instead of using a C `call` hook or closure wrapper) keeps `&opt`, `&named`, `& rest`, `yield`, and tail calls native without crossing a C stack boundary.
 
 **Implementation notes:**
+
 - **Self-recursion**: Module-level `defn` binds the name to an empty cell first, then publishes the compiled function into it, so recursive calls dispatch through the cell too.
 - **Native boundary**: Bootstrap modules (`util`, `core`, `sources`), private `defn-`, and nested `defn` inside function bodies remain plain native functions.
 
