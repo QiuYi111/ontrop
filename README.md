@@ -8,7 +8,7 @@ Two years ago I was a big Emacs fan. I loved Org-mode and the absurd hackability
 
 One day, partly inspired by `pi` and `dsh`, I wondered what would happen if you built an agent harness in a modern Lisp. That became `ontrop`. It has a bit of that Emacs feel, stays in a normal terminal REPL, and starts fast enough (`6.2 ms`) that I now use it as my default shell instead of `zsh`.
 
-<video src="https://github.com/QiuYi111/ontrop/raw/main/demo.mp4" controls playsinline preload="metadata" width="100%"></video>
+<video src="https://cdn.jsdelivr.net/gh/QiuYi111/ontrop@main/demo.mp4" controls playsinline preload="metadata" width="100%"></video>
 
 <sub><b>0:11</b> hot-add a <code>/side</code> command mid-conversation, zero restart (and self-patch the tool-leak it introduced) · <b>0:41</b> <code>rm -f legacy.py</code> wrecks the tests, <code>/rewind</code> restores it</sub>
 
