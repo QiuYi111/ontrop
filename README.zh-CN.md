@@ -8,7 +8,9 @@
 
 但在某一天，也许是受 `pi` 和 `dsh` 的启发，突然觉得如果用一门现代 Lisp 写一个 agent，会不会有神奇的效果？于是有了 `ontrop`。现在我已经把它设成了自己的默认 shell，替代了原来的 `zsh`。
 
-<!-- TODO: 放一条 20 秒录屏：前 10 秒对话中途热改自身行为不重启，后 10 秒 shell 改坏文件后 /restore 还原 -->
+<video src="https://github.com/QiuYi111/ontrop/raw/main/demo.mp4" controls playsinline preload="metadata" width="100%"></video>
+
+<sub><b>0:11</b> 对话中途零重启热加 <code>/side</code> 命令（并自修它引入的工具泄漏） · <b>0:41</b> <code>rm -f legacy.py</code> 把测试搞挂，<code>/rewind</code> 一键还原</sub>
 
 ## 安装
 
