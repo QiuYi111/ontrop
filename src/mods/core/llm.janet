@@ -260,21 +260,34 @@
         (array/push c block)))
     (array/push out @{:role "user" :content @[block]})))
 
-(defn to-anthropic-messages [messages]
+(defn- last-user-index [msgs]
+  (var idx nil)
+  (eachp [i m] msgs
+    (when (= :user (m :role)) (set idx i)))
+  idx)
+
+(defn to-anthropic-messages [messages &opt opts]
+  (def opts (or opts @{}))
+  (def replay-unsigned? (opts :replay-unsigned-thinking))
   (def [system rest] (split-system messages))
+  (def last-user (last-user-index rest))
   (def out @[])
-  (each m rest
+  (eachp [i m] rest
     (case (m :role)
       :user
       (push-anthropic-user! out {:type "text" :text (or (m :content) "")})
       :assistant
       (do
         (def blocks @[])
+        (def current-turn? (or (nil? last-user) (> i last-user)))
         (when (and (m :thinking) (not (empty? (m :thinking)))
-                   (m :thinking-signature) (not (empty? (m :thinking-signature))))
+                   current-turn?
+                   (or (and (m :thinking-signature)
+                            (not (empty? (m :thinking-signature))))
+                       replay-unsigned?))
           (array/push blocks {:type "thinking"
                               :thinking (m :thinking)
-                              :signature (m :thinking-signature)}))
+                              :signature (or (m :thinking-signature) "")}))
         (when (and (m :content) (not (empty? (m :content))))
           (array/push blocks {:type "text" :text (m :content)}))
         (each tc (or (m :tool-calls) @[])
@@ -408,7 +421,12 @@
 (defn anthropic-complete [ctx cfg opts]
   (def cs (cfg-svc ctx))
   (def model (or (opts :model) (cfg :model)))
-  (def [system messages] (to-anthropic-messages (opts :messages)))
+  (def info ((cs :model-info) cfg))
+  (def replay-unsigned?
+    (or (cfg :replay-unsigned-thinking)
+        (info :replay-unsigned-thinking)))
+  (def [system messages] (to-anthropic-messages (opts :messages)
+                                                {:replay-unsigned-thinking replay-unsigned?}))
   (def tools (opts :tools))
   (def stream? (if (nil? (opts :stream)) (not= false (cfg :stream)) (opts :stream)))
   (def effort (or (opts :effort) ((cs :effective-effort) cfg)))
@@ -423,7 +441,6 @@
     (if thinking-on?
       (max max-tokens (+ budget 1024))
       max-tokens))
-  (def info ((cs :model-info) cfg))
   (def sys-field
     (when (and system (not (empty? system)))
       (if (info :prompt-cache)
@@ -497,7 +514,10 @@
             (when-let [sr (json/get-in obj ["delta" "stop_reason"])]
               (put state :stop (keyword sr)))
             (when-let [u (obj "usage")]
-              (put (state :usage) :out (or (u "output_tokens") 0))))
+              (when-let [v (u "input_tokens")] (put (state :usage) :in v))
+              (when-let [v (u "output_tokens")] (put (state :usage) :out v))
+              (when-let [v (u "cache_read_input_tokens")] (put (state :usage) :cache-read v))
+              (when-let [v (u "cache_creation_input_tokens")] (put (state :usage) :cache-create v))))
           nil))))
   (def parser (sse-parser handle))
   (def result (http-stream ctx cfg {:url (req :url) :headers (req :headers)

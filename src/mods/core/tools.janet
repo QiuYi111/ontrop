@@ -12,6 +12,7 @@
 (setdyn :ontrop/ns "tools")
 
 (def default-read-lines 2000)
+(def default-read-output-bytes (* 32 1024))
 (def max-line-width 2000)
 (def max-output 40000)
 (def max-read-bytes (* 10 1024 1024))
@@ -40,25 +41,42 @@
       (break)))
   found)
 
-(defn- numbered-lines [content start limit]
+(defn- numbered-lines [content start limit &opt max-bytes]
   (def all (u/lines content))
   (def n (length all))
   (def from (max 1 start))
-  (def to (min n (+ from limit -1)))
-  (if (< n from)
+  (if (> from n)
     (string "file has " n " lines; offset " from " is past the end")
     (do
+      (def budget (or max-bytes (* 32 1024)))
+      (def hard-to (min n (+ from (max 1 limit) -1)))
+      (var to (dec from))
+      (var used 0)
+      (var i (dec from))
+      (while (and (<= i (dec hard-to))
+                  (<= (+ used 12 (min (length (all i)) max-line-width)) budget))
+        (+= used (+ 12 (min (length (all i)) max-line-width)))
+        (++ i)
+        (set to i))
+      (when (< to from)
+        (set to from)
+        (set used (+ 12 (min (length (all (dec from))) max-line-width))))
       (def buf (buffer/new 4096))
       (buffer/push-string buf
         (string "lines " from "-" to " of " n
                 (if (>= to n) " (EOF)" " (more below)")))
       (buffer/push-string buf "\n")
-      (for i (dec from) to
-        (def line (all i))
+      (for j (dec from) to
+        (def line (all j))
         (buffer/push-string
          buf
-         (string/format "%6d| %s\n" (inc i) (u/one-line line max-line-width))))
-      (clip (string buf)))))
+         (string/format "%6d| %s\n" (inc j) (u/one-line line max-line-width))))
+      (when (< to n)
+        (buffer/push-string buf
+          (string "[Showing lines " from "-" to " of " n
+                  ". Call read with offset=" (inc to)
+                  " to continue, or use grep to locate symbols.]\n")))
+      (string buf))))
 
 (defn read-fn [args ctx]
   (def path (resolve-path ctx (args :path)))
@@ -87,7 +105,8 @@
         (err (string "binary file (" (u/format-bytes sz) "): " path))
         (do
           (def content (or (u/read-file path) ""))
-          (numbered-lines content (or (args :offset) 1) (or (args :limit) default-read-lines)))))))
+          (numbered-lines content (or (args :offset) 1) (or (args :limit) default-read-lines)
+                          default-read-output-bytes))))))
 
 (defn write-fn [args ctx]
   (def path (resolve-path ctx (args :path)))
@@ -409,7 +428,7 @@
 
 (defn core-tools []
   [{:name "read"
-    :description "Read a text file (or list a directory). Lines are numbered; binary files are rejected."
+    :description "Read a text file (or list a directory). Returns one contiguous numbered window and the next offset; binary files are rejected."
     :parameters {:type "object"
                  :properties {:path {:type "string"}
                               :offset {:type "integer"}

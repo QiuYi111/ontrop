@@ -15,7 +15,8 @@
                   :spec {:context-window 1000000
                          :context-budget 800000
                          :max-output 262144
-                         :prompt-cache false}}
+                         :prompt-cache false
+                         :replay-unsigned-thinking true}}
                  :opencode-deepseek)
   (core/reg/add! ctx :models/specs
                  {:name :opencode-generic
@@ -24,7 +25,8 @@
                   :spec {:context-window 200000
                          :context-budget 160000
                          :max-output 131072
-                         :prompt-cache false}}
+                         :prompt-cache false
+                         :replay-unsigned-thinking true}}
                  :opencode-generic)
 
   (core/intercept ctx :llm/request
@@ -48,8 +50,8 @@
                           (do
                             (put body :thinking {:type :enabled})
                             (put body :output_config
-                                 {:effort (string (if (= effort :medium) :high effort))})))
+                                 {:effort (string effort)})))
                         (when (and effort (not= effort :off) (= effort :medium))
-                          (put body :reasoning_effort "high"))))
+                          (put body :reasoning_effort "medium"))))
                     (next req)))
   nil)

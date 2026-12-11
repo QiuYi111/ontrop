@@ -20,6 +20,7 @@
    :stream true
    :timeout 300
    :tool-output-limit 40000
+   :replay-unsigned-thinking false
    :rlm true
    :rlm-budget 100000
    :max-steps 64

@@ -134,7 +134,7 @@
           :ctype "text/event-stream"
           :body (string/join
                  @["event: message_start"
-                   "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":50,\"cache_read_input_tokens\":20}}}"
+                   "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}"
                    ""
                    "event: content_block_delta"
                    "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hmm\"}}"
@@ -146,7 +146,7 @@
                    "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}"
                    ""
                    "event: message_delta"
-                   "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":5}}"
+                   "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"input_tokens\":50,\"cache_read_input_tokens\":20,\"output_tokens\":5}}"
                    ""]
                  "\n")})))
     (def ctx (app/make-runtime @{:overrides @{:provider :anthropic
@@ -168,6 +168,7 @@
     (t/eq "ok" (resp :content))
     (t/eq "hmm" (resp :thinking))
     (t/eq "sig_xyz" (resp :thinking-signature))
+    (t/eq 50 ((resp :usage) :in))
     (t/eq 20 ((resp :usage) :cache-read))
     (t/eq "oc-test-123" (get (((srv :requests) 0) :headers) "x-opencode-session"))
     (def sent (json/decode (((srv :requests) 0) :body)))
@@ -179,6 +180,25 @@
     (t/eq "user" ((get (sent "messages") 2) "role"))
     (t/eq 2 (length ((get (sent "messages") 2) "content")))
     (stop-mock-http srv)))
+
+(t/test "Anthropic replays unsigned thinking only within the current turn"
+  (fn []
+    (def msgs @[{:role :user :content "old"}
+                {:role :assistant :content "old answer" :thinking "old think" :thinking-signature ""}
+                {:role :user :content "new"}
+                {:role :assistant :content "new answer" :thinking "new think" :thinking-signature ""}])
+    (def [_ out] (llm/to-anthropic-messages msgs {:replay-unsigned-thinking true}))
+    (t/eq 4 (length out))
+    (def b1 ((out 1) :content))
+    (t/eq 1 (length b1))
+    (t/eq "text" ((b1 0) :type))
+    (def b3 ((out 3) :content))
+    (t/eq 2 (length b3))
+    (t/eq "thinking" ((b3 0) :type))
+    (t/eq "new think" ((b3 0) :thinking))
+    (t/eq "" ((b3 0) :signature))
+    (def [_ out2] (llm/to-anthropic-messages msgs))
+    (t/eq 1 (length ((out2 3) :content)))))
 
 (t/test "OpenAI/DeepSeek: retries 429, fails loudly on 502 HTML, preserves reasoning_content & malformed tool JSON error"
   (fn []
@@ -267,6 +287,17 @@
     (t/ok (string/find "(more below)" (part :content)))
     (def lastp (core/dispatch ctx :tool/exec {:call {:name "read" :arguments @{:path "lines.txt" :offset 3}}}))
     (t/ok (string/find "(EOF)" (lastp :content)))
+
+    (spit (string tmp "/big.txt")
+          (string/join (map |(string "line " $ " " (string/format "%060d" $)) (range 1200)) "\n"))
+    (def big (core/dispatch ctx :tool/exec {:call {:name "read" :arguments @{:path "big.txt"}}}))
+    (t/eq false (big :is-error))
+    (t/ok (string/find "(more below)" (big :content)))
+    (t/eq nil (string/find "tool output truncated" (big :content)))
+    (t/ok (< (length (big :content)) 40000))
+    (def big2 (core/dispatch ctx :tool/exec {:call {:name "read" :arguments @{:path "big.txt" :offset 1180}}}))
+    (t/eq false (big2 :is-error))
+    (t/ok (string/find "(EOF)" (big2 :content)))
 
     (os/cd old-cwd)
     (protect (os/execute ["/bin/rm" "-rf" tmp] :p))))
