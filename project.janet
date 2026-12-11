@@ -2,7 +2,7 @@
 (declare-project
   :name "ontrop"
   :description "Emacs for AI Agents: sub-1 MB live Janet Lisp image with scope/dispose! and Fiber time-travel."
-  :version "0.7.4"
+  :version "0.7.5"
   :license "MIT")
 
 (task "assets" "Pack src/ into src/kernel/embedded_assets.janet"

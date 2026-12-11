@@ -1,7 +1,7 @@
 #!/bin/sh
 
 set -eu
-VERSION="${VERSION:-0.7.4}"
+VERSION="${VERSION:-0.7.5}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="$ROOT/dist-npm"
 PKG="$OUT/package"
