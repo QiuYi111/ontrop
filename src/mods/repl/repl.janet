@@ -63,6 +63,45 @@
     (protect (os/execute ["/bin/sh" "-c" script] :p)))
   (protect (os/proc-kill proc true)))
 
+(defn collapse-cr
+  "Keep only the last CR frame of each line.
+
+  `git --progress` writes one frame per update and separates frames with `\\r`,
+  so one clone writes ~400 frames that a terminal renders as a single changing
+  line. Keeping the text after the last `\\r` of each `\\n`-delimited line
+  reproduces what the user saw instead of 400 lines of scrollback and a 400-line
+  session event: a real clone of janet goes from 20,490 to 395 bytes.
+
+  One trailing `\\r` is removed first as a CRLF terminator, so ordinary CRLF
+  output keeps its text. A CR does not swallow the line, it only overwrites
+  whatever precedes it on that line."
+  [s]
+  (if (empty? s)
+    ""
+    (do
+      (defn strip-term [line]
+        (def n (length line))
+        (if (and (> n 0) (= 0x0d (in line (dec n))))
+          (string/slice line 0 (dec n))
+          line))
+      (defn last-cr [line]
+        (var at nil)
+        (var from 0)
+        (while true
+          (def i (string/find "\r" line from))
+          (if (nil? i) (break) (do (set at i) (set from (inc i)))))
+        at)
+      (def body (strip-term s))
+      (def out (buffer/new (length s)))
+      (var first? true)
+      (each line (string/split "\n" body)
+        (def l (strip-term line))
+        (def cut (last-cr l))
+        (unless first? (buffer/push-byte out 0x0a))
+        (set first? false)
+        (buffer/push-string out (if cut (string/slice l (inc cut)) l)))
+      (string out))))
+
 (defn quit-command?
   "True when the keys typed while a shell command ran spell a quit command."
   [keys]
@@ -207,8 +246,17 @@
     - Ctrl+C kills the whole child tree and returns `:cancelled`.
     - A quit command kills it too and returns `:quit` so the REPL can exit.
     - Any other key is replayed after the command, so type-ahead still works.
+
+    `on-chunk` receives each raw read as it arrives, which is what lets a caller
+    render live progress for commands that stream (`git clone --progress`). It
+    must not throw and must not read keys: the polling loop below owns both.
+
+    `:out` is passed through `collapse-cr`, so CR-overwritten progress frames do
+    not reach the session log or the scrollback. A progress bar that redraws
+    itself 400 times is one line of value, not 400 lines of noise.
     "
-    [ch c sh-cmd]
+    [ch c sh-cmd &opt on-chunk]
+
     (def r (protect (os/spawn ["/bin/sh" "-c" sh-cmd] :p {:out :pipe :err :out})))
     (unless (r 0)
       (break {:code 1 :out (string "spawn failed: " (r 1)) :cancelled false :quit false}))
@@ -234,7 +282,9 @@
           (nil? (read 1)) (do (set more false) (set eof true))  # EOF: child is done
           (do (set got-data true)
               (when (< (length out) max-shell-output)
-                (buffer/push-string out (read 1))))))
+                (buffer/push-string out (read 1)))
+              (when on-chunk
+                (protect (on-chunk (read 1)))))))
       # 2. Serve pending keys. `ev/count` is a non-blocking peek, so this
       #    needs no timer fiber: a per-slice `ev/go` timer leaks a fiber per
       #    key poll and those fibers keep `janet_loop` alive forever, which is
@@ -262,7 +312,8 @@
       (cond
         (not (read 0)) (set more false)
         (nil? (read 1)) (set more false)
-        (when (< (length out) max-shell-output) (buffer/push-string out (read 1)))))
+        (when (< (length out) max-shell-output) (buffer/push-string out (read 1)))
+        (when on-chunk (protect (on-chunk (read 1))))))
     (def code (protect (os/proc-wait proc)))
     (when procs (put procs proc nil))
     # Hand back buffered keys without blocking on a full channel.
@@ -271,7 +322,7 @@
         (protect (ev/give ch k))))
     
     {:code (if (code 0) (code 1) 137)
-     :out (string out)
+     :out (collapse-cr (string out))
      :cancelled cancelled
      :quit quit?})
 
@@ -296,7 +347,7 @@
           (driver/ensure-width)
           (set inp (driver/start-input ch))))
       (do
-        (def run (run-shell-stream ch c sh-cmd))
+        (def run (run-shell-stream ch c sh-cmd (when opts (opts :on-chunk))))
         (set code (run :code))
         (set text (run :out))
         (when (run :quit) (put st :quit true))
@@ -377,7 +428,13 @@
         (print-line! (if (res :ok)
                        (string (theme/dim "=> ") (res :value))
                        (theme/red (string "! " (res :error))))))
-      (= (in text 0) 0x21) (shell-run (string/slice text 1))
+      (= (in text 0) 0x21)
+      # `!cmd` must go through the `:repl/shell` effect, not straight to
+      # `shell-run`: the effect is the documented shell entry point, and mods
+      # intercept it to add progress rendering, recording, sandboxing. Calling
+      # the local fn directly made every mod invisible in chat-first mode while
+      # it still worked in shell-first (which dispatches).
+      (core/dispatch c :repl/shell {:cmd (string/slice text 1)})
       (st :busy)
       (do
         (array/push ((c :state) :steer) text)
